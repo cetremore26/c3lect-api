@@ -9,10 +9,12 @@ export class InventoryAdapter implements InventoryLookupPort {
   async filaDeStock(
     modelo: string,
     nombreCompletoLegado: string,
+    estilo: string | null,
   ): Promise<{ id: string; stock: number } | null> {
     const item = await this.inventario.buscarPorModelo(
       modelo,
       nombreCompletoLegado,
+      estilo,
     );
     return item ? { id: item.id, stock: item.stock } : null;
   }

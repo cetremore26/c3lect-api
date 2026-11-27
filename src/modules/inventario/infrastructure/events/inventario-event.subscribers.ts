@@ -14,9 +14,9 @@ import {
 // stock. Todos `in-transaction`: si inventario rechaza (stock insuficiente),
 // la operación que los originó se revierte.
 //
-// Los eventos de ventas ya traen el estilo. Los de pedidos y compras todavía
-// no: se pasa `null` (o `''` en compras), que cae a la fila sin estilo del
-// modelo. Cuando cada evento lo traiga, pasarlo aquí.
+// Los eventos de ventas y de pedidos ya traen el estilo. Los de compras
+// todavía no: se pasa `''`, que cae a la fila sin estilo del modelo. Cuando
+// cada evento lo traiga, pasarlo aquí.
 @Injectable()
 export class InventarioEventSubscribers implements OnModuleInit {
   constructor(
@@ -27,11 +27,7 @@ export class InventarioEventSubscribers implements OnModuleInit {
   onModuleInit() {
     this.events.subscribe(
       PedidoConfirmado,
-      ({ pedido }) =>
-        this.movimientos.salidaPorPedido({
-          ...pedido,
-          lineas: pedido.lineas.map((l) => ({ ...l, estilo: null })),
-        }),
+      ({ pedido }) => this.movimientos.salidaPorPedido(pedido),
       'in-transaction',
     );
     this.events.subscribe(

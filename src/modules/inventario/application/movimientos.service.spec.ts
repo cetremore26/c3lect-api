@@ -122,6 +122,19 @@ describe('MovimientosService.salidaPorPedido', () => {
     });
   });
 
+  it('una linea con estilo en blanco se publica con estilo null', async () => {
+    const { service, events } = makeService();
+
+    await service.salidaPorPedido({
+      ...pedido,
+      lineas: [{ ...pedido.lineas[0], estilo: '   ' }],
+    });
+
+    expect(
+      events.of(SalidaPorPedidoRegistrada)[0].salida.lineas[0].estilo,
+    ).toBeNull();
+  });
+
   it('las lineas no rastreadas en inventario no mueven stock ni generan venta', async () => {
     const { service, repo, events } = makeService(null);
 

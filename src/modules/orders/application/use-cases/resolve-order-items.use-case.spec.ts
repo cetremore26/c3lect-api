@@ -34,6 +34,7 @@ const producto: PriceableProduct = {
   marca: 'Rolex',
   cat: 'relojes',
   precio: 1000,
+  estilo: 'Plata',
 };
 
 describe('ResolveOrderItemsUseCase', () => {
@@ -93,6 +94,7 @@ describe('ResolveOrderItemsUseCase', () => {
     expect(inventory.filaDeStock).toHaveBeenCalledWith(
       'Submariner',
       'Rolex Submariner',
+      'Plata',
     );
   });
 
@@ -104,6 +106,46 @@ describe('ResolveOrderItemsUseCase', () => {
     ).resolves.toBeDefined();
   });
 
+  it('la verificacion de stock consulta la fila del estilo del producto', async () => {
+    const curren: PriceableProduct = {
+      id: 'prod-9',
+      nombre: 'Curren 8365',
+      marca: 'Curren',
+      cat: 'relojes',
+      precio: 100,
+      estilo: ' Black Gold ',
+    };
+    // modelo dividido por estilo: solo "Black Gold" esta agotado
+    const { useCase, inventory } = makeUseCase({ 'prod-9': curren }, () => ({
+      id: 'inv-bg',
+      stock: 0,
+    }));
+
+    await expect(
+      useCase.execute([{ productId: 'prod-9', cantidad: 1 }]),
+    ).rejects.toThrow(BusinessRuleViolation);
+    expect(inventory.filaDeStock).toHaveBeenCalledWith(
+      '8365',
+      'Curren 8365',
+      'Black Gold',
+    );
+  });
+
+  it('un estilo vacio se consulta como null', async () => {
+    const { useCase, inventory } = makeUseCase(
+      { 'prod-1': { ...producto, estilo: '' } },
+      { id: 'inv-1', stock: 5 },
+    );
+
+    await useCase.execute([{ productId: 'prod-1', cantidad: 1 }]);
+
+    expect(inventory.filaDeStock).toHaveBeenCalledWith(
+      'Submariner',
+      'Rolex Submariner',
+      null,
+    );
+  });
+
   describe('stock por fila de inventario', () => {
     const otro: PriceableProduct = {
       id: 'prod-2',
@@ -111,6 +153,7 @@ describe('ResolveOrderItemsUseCase', () => {
       marca: 'Rolex',
       cat: 'relojes',
       precio: 1200,
+      estilo: 'Plata',
     };
 
     it('dos productos que comparten la misma fila de inventario suman sus cantidades', async () => {
