@@ -45,7 +45,6 @@ describe('CostosSyncService', () => {
     await service.compraCorregida({
       anterior: { modelo: 'Submariner' },
       nueva: { ...compra, costoUnitario: 1000 },
-      modeloCambio: false,
       actualizarPrecio: true,
     });
 
@@ -63,7 +62,6 @@ describe('CostosSyncService', () => {
     await service.compraCorregida({
       anterior: { modelo: 'Submariner' },
       nueva: { ...compra, modelo: 'Daytona' },
-      modeloCambio: true,
       actualizarPrecio: true,
     });
 
@@ -93,7 +91,6 @@ describe('CostosSyncService', () => {
     await service.compraCorregida({
       anterior: { modelo: 'Submariner' },
       nueva: compra,
-      modeloCambio: false,
       actualizarPrecio: false,
     });
 
