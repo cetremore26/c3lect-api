@@ -53,7 +53,7 @@ describe('ProductsRepository.findByMarcaModelo', () => {
 
 describe('ProductsRepository.habilitarPorNombre', () => {
   it('habilitarPorNombre excluye las ocultas por el admin', async () => {
-    const prisma = { product: { updateMany: jest.fn() } };
+    const prisma = { product: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) } };
     await new ProductsRepository({ client: prisma } as any).habilitarPorNombre(
       'Rolex Submariner',
     );
@@ -76,7 +76,7 @@ describe('ProductsRepository por estilo', () => {
   const make = () => {
     const prisma = {
       product: {
-        updateMany: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findMany: jest.fn().mockResolvedValue(variantes),
       },
     };
@@ -116,5 +116,23 @@ describe('ProductsRepository por estilo', () => {
       },
       data: { disponible: true },
     });
+  });
+
+  it('estilo sin coincidencias no amplía a todas las variantes ni escribe', async () => {
+    const { prisma, repo } = make();
+    const a = await repo.setDisponibilidadPorNombre(
+      'Curren 8365',
+      false,
+      'Rojo',
+    );
+    const b = await repo.habilitarPorNombre('Curren 8365', 'Rojo');
+    expect(a).toBe(0);
+    expect(b).toBe(0);
+    expect(prisma.product.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('con estilo devuelve cuántas variantes coincidieron', async () => {
+    const { repo } = make();
+    expect(await repo.habilitarPorNombre('Curren 8365', 'black gold')).toBe(1);
   });
 });

@@ -36,15 +36,16 @@ export interface ProductsRepositoryPort {
   /**
    * Cambia disponibilidad solo de las variantes que no la tienen ya. Con
    * estilo no vacío, solo la de ese estilo (recortado, sin distinguir
-   * mayúsculas); sin estilo, todas.
+   * mayúsculas); sin estilo, todas. Con estilo devuelve cuántas variantes
+   * coincidieron (0: no existe esa variante y no se escribe nada).
    */
   setDisponibilidadPorNombre(
     nombre: string,
     disponible: boolean,
     estilo?: string | null,
-  ): Promise<void>;
+  ): Promise<number>;
   /** Habilita solo variantes deshabilitadas que el admin no ocultó a mano. */
-  habilitarPorNombre(nombre: string, estilo?: string | null): Promise<void>;
+  habilitarPorNombre(nombre: string, estilo?: string | null): Promise<number>;
   setPrecioPorNombre(nombre: string, precio: number): Promise<void>;
   /** Renombra variantes; devuelve cuántas cambió. */
   renombrar(

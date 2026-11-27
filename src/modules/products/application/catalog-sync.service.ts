@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { categoriaDesdeCapitalizada } from '../../../shared/domain/categoria.util';
 import {
   mismoEstilo,
@@ -14,7 +14,7 @@ interface ModeloRef {
   modelo: string;
 }
 
-type VarianteRef = ModeloRef & {
+type RefCatalogo = ModeloRef & {
   estilo?: string | null;
   nombreProducto: string | null;
 };
@@ -24,6 +24,8 @@ type VarianteRef = ModeloRef & {
 // compras, ventas y orders.
 @Injectable()
 export class CatalogSyncService {
+  private readonly logger = new Logger(CatalogSyncService.name);
+
   constructor(
     @Inject(PRODUCTS_REPOSITORY)
     private readonly products: ProductsRepositoryPort,
@@ -33,17 +35,37 @@ export class CatalogSyncService {
    * Sin stock: con estilo, solo esa variante deja de estar disponible; sin
    * estilo (modelo sin variantes), todas las del modelo.
    */
-  agotar(ref: VarianteRef): Promise<void> {
-    return this.products.setDisponibilidadPorNombre(
-      this.nombreDe(ref),
+  async agotar(ref: RefCatalogo): Promise<void> {
+    const nombre = this.nombreDe(ref);
+    const coincidentes = await this.products.setDisponibilidadPorNombre(
+      nombre,
       false,
       ref.estilo,
     );
+    this.avisarSinVariante(nombre, ref.estilo, coincidentes);
   }
 
   /** Volvió el stock: se habilita la variante (o todas, si no hay estilo). */
-  reponer(ref: VarianteRef): Promise<void> {
-    return this.products.habilitarPorNombre(this.nombreDe(ref), ref.estilo);
+  async reponer(ref: RefCatalogo): Promise<void> {
+    const nombre = this.nombreDe(ref);
+    const coincidentes = await this.products.habilitarPorNombre(
+      nombre,
+      ref.estilo,
+    );
+    this.avisarSinVariante(nombre, ref.estilo, coincidentes);
+  }
+
+  private avisarSinVariante(
+    nombre: string,
+    estilo: string | null | undefined,
+    coincidentes: number,
+  ) {
+    const e = normalizarEstilo(estilo);
+    if (e && coincidentes === 0) {
+      this.logger.warn(
+        `No hay variante del catálogo con estilo "${e}" para "${nombre}"; no se cambió la disponibilidad.`,
+      );
+    }
   }
 
   // Si la compra corrigió marca/modelo, se renombra el producto existente en
@@ -112,7 +134,7 @@ export class CatalogSyncService {
     }
   }
 
-  private nombreDe(ref: VarianteRef) {
+  private nombreDe(ref: RefCatalogo) {
     return ref.nombreProducto ?? combineMarcaModelo(ref.marca, ref.modelo);
   }
 }

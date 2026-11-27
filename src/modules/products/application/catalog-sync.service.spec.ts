@@ -1,10 +1,11 @@
+import { Logger } from '@nestjs/common';
 import { buildProductId } from '../domain/product-id';
 import { CatalogSyncService } from './catalog-sync.service';
 
 function makeService(variantes: object[] = []) {
   const repo = {
-    setDisponibilidadPorNombre: jest.fn(),
-    habilitarPorNombre: jest.fn(),
+    setDisponibilidadPorNombre: jest.fn().mockResolvedValue(1),
+    habilitarPorNombre: jest.fn().mockResolvedValue(1),
     renombrar: jest.fn().mockResolvedValue(0),
     findByMarcaModelo: jest.fn().mockResolvedValue(variantes),
     existsId: jest.fn().mockResolvedValue(false),
@@ -149,7 +150,62 @@ describe('CatalogSyncService', () => {
       const { service, repo } = makeService([]);
       repo.existsId.mockResolvedValue(true);
       await service.sincronizarIngreso({ ...ing, estilo: 'Black Gold' });
+      expect(repo.existsId).toHaveBeenCalledWith(
+        buildProductId('reloj', 'Curren', '8365', 'Black Gold'),
+      );
       expect(repo.createStub).not.toHaveBeenCalled();
+    });
+
+    it('con estilo que coincide con una variante ocultoPorAdmin no crea borrador ni habilita', async () => {
+      const { service, repo } = makeService([
+        {
+          id: 'g',
+          estilo: 'Black Gold',
+          disponible: false,
+          ocultoPorAdmin: true,
+          marca: 'Curren',
+        },
+        {
+          id: 's',
+          estilo: 'Black Silver',
+          disponible: false,
+          ocultoPorAdmin: false,
+          marca: 'Curren',
+        },
+      ]);
+      await service.sincronizarIngreso(ing);
+      expect(repo.createStub).not.toHaveBeenCalled();
+      expect(repo.enable).not.toHaveBeenCalled();
+    });
+
+    describe('aviso sin variante', () => {
+      let warn: jest.SpyInstance;
+      beforeEach(() => {
+        warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      });
+      afterEach(() => warn.mockRestore());
+
+      it('agotar y reponer avisan si el estilo no coincide con ninguna variante', async () => {
+        const { service, repo } = makeService();
+        repo.setDisponibilidadPorNombre.mockResolvedValue(0);
+        repo.habilitarPorNombre.mockResolvedValue(0);
+        await service.agotar({ ...base, estilo: 'Black Gold' });
+        await service.reponer({ ...base, estilo: 'Black Gold' });
+        expect(warn).toHaveBeenCalledTimes(2);
+        expect(warn).toHaveBeenCalledWith(
+          'No hay variante del catálogo con estilo "Black Gold" para "Curren 8365"; no se cambió la disponibilidad.',
+        );
+      });
+
+      it('no avisa si hay coincidencia o si no hay estilo', async () => {
+        const { service, repo } = makeService();
+        await service.agotar({ ...base, estilo: 'Black Gold' });
+        repo.setDisponibilidadPorNombre.mockResolvedValue(0);
+        repo.habilitarPorNombre.mockResolvedValue(0);
+        await service.agotar({ ...base, estilo: null });
+        await service.reponer({ ...base, estilo: null });
+        expect(warn).not.toHaveBeenCalled();
+      });
     });
 
     it('sincronizarIngreso sin estilo habilita todas las variantes', async () => {

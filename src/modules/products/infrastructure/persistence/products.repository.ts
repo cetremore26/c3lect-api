@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaTransactionHost } from '../../../../shared/infrastructure/prisma/prisma-transaction.host';
 import { combineMarcaModelo } from '../../../../shared/domain/marca-modelo.util';
 import {
@@ -117,39 +118,43 @@ export class ProductsRepository implements ProductsRepositoryPort {
     return rows.flatMap((r) => (r.marca ? [r.marca] : []));
   }
 
+  /** Devuelve cuántas variantes coincidieron con el filtro de nombre/estilo. */
   async setDisponibilidadPorNombre(
     nombre: string,
     disponible: boolean,
     estilo?: string | null,
-  ): Promise<void> {
-    await this.db.client.product.updateMany({
-      where: {
-        ...(await this.porNombreYEstilo(nombre, estilo)),
-        disponible: !disponible,
-      },
+  ): Promise<number> {
+    const { where, coincidentes } = await this.porNombreYEstilo(nombre, estilo);
+    if (coincidentes === 0) return 0;
+    const { count } = await this.db.client.product.updateMany({
+      where: { ...where, disponible: !disponible },
       data: { disponible },
     });
+    return coincidentes ?? count;
   }
 
   async habilitarPorNombre(
     nombre: string,
     estilo?: string | null,
-  ): Promise<void> {
-    await this.db.client.product.updateMany({
-      where: {
-        ...(await this.porNombreYEstilo(nombre, estilo)),
-        disponible: false,
-        ocultoPorAdmin: false,
-      },
+  ): Promise<number> {
+    const { where, coincidentes } = await this.porNombreYEstilo(nombre, estilo);
+    if (coincidentes === 0) return 0;
+    const { count } = await this.db.client.product.updateMany({
+      where: { ...where, disponible: false, ocultoPorAdmin: false },
       data: { disponible: true },
     });
+    return coincidentes ?? count;
   }
 
   // Sin estilo: todas las variantes del nombre. Con estilo: Prisma no ofrece
   // trim en los filtros, así que se resuelven los ids candidatos por nombre y
-  // se compara el estilo aquí (recortado, sin distinguir mayúsculas).
-  private async porNombreYEstilo(nombre: string, estilo?: string | null) {
-    if (!normalizarEstilo(estilo)) return porNombre(nombre);
+  // se compara el estilo aquí (recortado, sin distinguir mayúsculas). Si no
+  // coincide ninguna, `coincidentes` es 0 y no se debe escribir nada.
+  private async porNombreYEstilo(
+    nombre: string,
+    estilo?: string | null,
+  ): Promise<{ where: Prisma.ProductWhereInput; coincidentes?: number }> {
+    if (!normalizarEstilo(estilo)) return { where: porNombre(nombre) };
     const candidatas = await this.db.client.product.findMany({
       where: porNombre(nombre),
       select: { id: true, estilo: true },
@@ -157,7 +162,7 @@ export class ProductsRepository implements ProductsRepositoryPort {
     const ids = candidatas
       .filter((p) => mismoEstilo(p.estilo, estilo))
       .map((p) => p.id);
-    return { id: { in: ids } };
+    return { where: { id: { in: ids } }, coincidentes: ids.length };
   }
 
   async setPrecioPorNombre(nombre: string, precio: number): Promise<void> {
