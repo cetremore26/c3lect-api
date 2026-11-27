@@ -258,7 +258,7 @@ model AuditLog {
 model InventarioMaestro {
   id            String   @id @default(uuid())
   marca         String?
-  modelo        String   @unique
+  modelo        String
   estilo        String   @default("")
   stock         Int      @default(0)
   costoUnitario Int      @default(0) @map("costo_unitario")

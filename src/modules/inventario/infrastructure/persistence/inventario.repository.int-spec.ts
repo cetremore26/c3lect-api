@@ -95,9 +95,8 @@ describeDb('InventarioRepository (integración)', () => {
     const plano = `INT-P-${id}`;
     const huerfano = `INT-H-${id}`;
     await enTransaccionRevertida(async () => {
-      // Basta una fila con estilo para que el modelo cuente como desglosado
-      // (modelo sigue siendo único hasta retirar ese índice).
       await repo.registrarIngreso(ingreso(desglosado, 'Black Gold', 3));
+      await repo.registrarIngreso(ingreso(desglosado, 'Black Silver', 2));
       await repo.registrarIngreso(ingreso(plano, '', 1));
       await repo.registrarIngreso(ingreso(huerfano, '', 1));
 
@@ -121,6 +120,7 @@ describeDb('InventarioRepository (integración)', () => {
       const stock = (m: string, e: string) =>
         filas.find((f) => f.modelo === m && f.estilo === e)?.stock;
       expect(stock(desglosado, 'Black Gold')).toBe(3);
+      expect(stock(desglosado, 'Black Silver')).toBe(2);
       expect(stock(plano, '')).toBe(9);
       expect(stock(huerfano, '')).toBeUndefined();
       expect(await repo.modelosDesglosados()).toContain(desglosado);

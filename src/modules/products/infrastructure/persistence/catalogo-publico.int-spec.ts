@@ -238,9 +238,6 @@ describeDb('catalogo_publico (paridad SQL ↔ TypeScript)', () => {
     // Aislar el test de lo que ya haya en la base.
     await db.query('DELETE FROM promociones');
     await db.query('DELETE FROM inventario_maestro');
-    // Hasta que se retire el índice único por modelo (migración B), el test
-    // lo quita dentro de su transacción para poder tener varias variantes.
-    await db.query('DROP INDEX IF EXISTS inventario_maestro_modelo_key');
     for (const p of productos) {
       await db.query(
         `INSERT INTO productos (id, nombre, marca, cat, precio, estilo, display, imgs, disponible)

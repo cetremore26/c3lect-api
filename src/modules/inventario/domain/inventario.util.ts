@@ -22,10 +22,10 @@ export interface ModeloAgrupado {
   categoria: string;
 }
 
-// Agrupar compras por modelo. NOTA: mientras InventarioMaestro.modelo siga siendo la única
-// llave (@unique de una sola columna, hasta que el backfill de marca esté completo y se
-// pase a @@unique([marca, modelo])), dos marcas distintas con el mismo modelo corto todavía
-// colisionan en una sola fila — riesgo aceptado y documentado para esta ventana de transición.
+// Agrupar compras por modelo. NOTA: mientras la llave de InventarioMaestro no incluya la
+// marca (hoy es @@unique([modelo, estilo]), hasta que el backfill de marca esté completo),
+// dos marcas distintas con el mismo modelo corto todavía colisionan en una sola fila —
+// riesgo aceptado y documentado para esta ventana de transición.
 export function agruparComprasPorModelo(
   compras: CompraParaAgrupar[],
 ): Record<string, ModeloAgrupado> {
