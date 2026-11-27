@@ -67,3 +67,54 @@ describe('ProductsRepository.habilitarPorNombre', () => {
     });
   });
 });
+
+describe('ProductsRepository por estilo', () => {
+  const variantes = [
+    { id: 'gold', estilo: 'Black Gold' },
+    { id: 'silver', estilo: 'Black Silver' },
+  ];
+  const make = () => {
+    const prisma = {
+      product: {
+        updateMany: jest.fn(),
+        findMany: jest.fn().mockResolvedValue(variantes),
+      },
+    };
+    return { prisma, repo: new ProductsRepository({ client: prisma } as any) };
+  };
+
+  it('agotar con estilo deshabilita solo esa variante (recortado, sin mayúsculas)', async () => {
+    const { prisma, repo } = make();
+    await repo.setDisponibilidadPorNombre('Curren 8365', false, ' black gold ');
+    expect(prisma.product.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['gold'] }, disponible: true },
+      data: { disponible: false },
+    });
+  });
+
+  it('agotar sin estilo deshabilita todas por nombre', async () => {
+    const { prisma, repo } = make();
+    await repo.setDisponibilidadPorNombre('Curren 8365', false, null);
+    expect(prisma.product.findMany).not.toHaveBeenCalled();
+    expect(prisma.product.updateMany).toHaveBeenCalledWith({
+      where: {
+        nombre: { equals: 'Curren 8365', mode: 'insensitive' },
+        disponible: true,
+      },
+      data: { disponible: false },
+    });
+  });
+
+  it('reponer con estilo no habilita una variante ocultoPorAdmin', async () => {
+    const { prisma, repo } = make();
+    await repo.habilitarPorNombre('Curren 8365', 'Black Silver');
+    expect(prisma.product.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ['silver'] },
+        disponible: false,
+        ocultoPorAdmin: false,
+      },
+      data: { disponible: true },
+    });
+  });
+});

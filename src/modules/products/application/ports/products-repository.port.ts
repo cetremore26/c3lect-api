@@ -13,6 +13,7 @@ export interface StubData {
   nombre: string;
   cat: string;
   marca: string | null;
+  estilo: string;
 }
 
 // Único dueño de la tabla productos.
@@ -32,13 +33,18 @@ export interface ProductsRepositoryPort {
   findMarcas(): Promise<string[]>;
 
   // --- Variantes por nombre ("Marca Modelo", sin distinguir mayúsculas) ---
-  /** Cambia disponibilidad solo de las variantes que no la tienen ya. */
+  /**
+   * Cambia disponibilidad solo de las variantes que no la tienen ya. Con
+   * estilo no vacío, solo la de ese estilo (recortado, sin distinguir
+   * mayúsculas); sin estilo, todas.
+   */
   setDisponibilidadPorNombre(
     nombre: string,
     disponible: boolean,
+    estilo?: string | null,
   ): Promise<void>;
   /** Habilita solo variantes deshabilitadas que el admin no ocultó a mano. */
-  habilitarPorNombre(nombre: string): Promise<void>;
+  habilitarPorNombre(nombre: string, estilo?: string | null): Promise<void>;
   setPrecioPorNombre(nombre: string, precio: number): Promise<void>;
   /** Renombra variantes; devuelve cuántas cambió. */
   renombrar(

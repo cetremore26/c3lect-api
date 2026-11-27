@@ -2,6 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { PrismaTransactionHost } from '../../../../shared/infrastructure/prisma/prisma-transaction.host';
 import { combineMarcaModelo } from '../../../../shared/domain/marca-modelo.util';
 import {
+  mismoEstilo,
+  normalizarEstilo,
+} from '../../../../shared/domain/estilo.util';
+import {
   ProductsRepositoryPort,
   StubData,
 } from '../../application/ports/products-repository.port';
@@ -116,18 +120,44 @@ export class ProductsRepository implements ProductsRepositoryPort {
   async setDisponibilidadPorNombre(
     nombre: string,
     disponible: boolean,
+    estilo?: string | null,
   ): Promise<void> {
     await this.db.client.product.updateMany({
-      where: { ...porNombre(nombre), disponible: !disponible },
+      where: {
+        ...(await this.porNombreYEstilo(nombre, estilo)),
+        disponible: !disponible,
+      },
       data: { disponible },
     });
   }
 
-  async habilitarPorNombre(nombre: string): Promise<void> {
+  async habilitarPorNombre(
+    nombre: string,
+    estilo?: string | null,
+  ): Promise<void> {
     await this.db.client.product.updateMany({
-      where: { ...porNombre(nombre), disponible: false, ocultoPorAdmin: false },
+      where: {
+        ...(await this.porNombreYEstilo(nombre, estilo)),
+        disponible: false,
+        ocultoPorAdmin: false,
+      },
       data: { disponible: true },
     });
+  }
+
+  // Sin estilo: todas las variantes del nombre. Con estilo: Prisma no ofrece
+  // trim en los filtros, así que se resuelven los ids candidatos por nombre y
+  // se compara el estilo aquí (recortado, sin distinguir mayúsculas).
+  private async porNombreYEstilo(nombre: string, estilo?: string | null) {
+    if (!normalizarEstilo(estilo)) return porNombre(nombre);
+    const candidatas = await this.db.client.product.findMany({
+      where: porNombre(nombre),
+      select: { id: true, estilo: true },
+    });
+    const ids = candidatas
+      .filter((p) => mismoEstilo(p.estilo, estilo))
+      .map((p) => p.id);
+    return { id: { in: ids } };
   }
 
   async setPrecioPorNombre(nombre: string, precio: number): Promise<void> {
@@ -175,7 +205,7 @@ export class ProductsRepository implements ProductsRepositoryPort {
       data: {
         id: data.id,
         nombre: data.nombre,
-        estilo: '',
+        estilo: data.estilo,
         display: data.nombre,
         precio: 0,
         disponible: false, // pendiente — admin completa datos e imágenes

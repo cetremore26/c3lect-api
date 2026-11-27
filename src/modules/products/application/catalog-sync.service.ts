@@ -1,5 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { categoriaDesdeCapitalizada } from '../../../shared/domain/categoria.util';
+import {
+  mismoEstilo,
+  normalizarEstilo,
+} from '../../../shared/domain/estilo.util';
 import { combineMarcaModelo } from '../../../shared/domain/marca-modelo.util';
 import { buildProductId } from '../domain/product-id';
 import { PRODUCTS_REPOSITORY } from './ports/products-repository.port';
@@ -9,6 +13,11 @@ interface ModeloRef {
   marca: string | null;
   modelo: string;
 }
+
+type VarianteRef = ModeloRef & {
+  estilo?: string | null;
+  nombreProducto: string | null;
+};
 
 // Cómo el catálogo reacciona a lo que pasa en inventario. Antes estas
 // escrituras sobre `productos` vivían repartidas en los repositorios de
@@ -20,14 +29,21 @@ export class CatalogSyncService {
     private readonly products: ProductsRepositoryPort,
   ) {}
 
-  /** Sin stock: todas las variantes del modelo dejan de estar disponibles. */
-  agotar(ref: ModeloRef & { nombreProducto: string | null }): Promise<void> {
-    return this.products.setDisponibilidadPorNombre(this.nombreDe(ref), false);
+  /**
+   * Sin stock: con estilo, solo esa variante deja de estar disponible; sin
+   * estilo (modelo sin variantes), todas las del modelo.
+   */
+  agotar(ref: VarianteRef): Promise<void> {
+    return this.products.setDisponibilidadPorNombre(
+      this.nombreDe(ref),
+      false,
+      ref.estilo,
+    );
   }
 
-  /** Volvió el stock: las variantes se habilitan de nuevo. */
-  reponer(ref: ModeloRef & { nombreProducto: string | null }): Promise<void> {
-    return this.products.habilitarPorNombre(this.nombreDe(ref));
+  /** Volvió el stock: se habilita la variante (o todas, si no hay estilo). */
+  reponer(ref: VarianteRef): Promise<void> {
+    return this.products.habilitarPorNombre(this.nombreDe(ref), ref.estilo);
   }
 
   // Si la compra corrigió marca/modelo, se renombra el producto existente en
@@ -38,6 +54,7 @@ export class CatalogSyncService {
     marca: string | null;
     modelo: string;
     categoria: string;
+    estilo?: string | null;
     stock: number | null;
     renombradoDesde: ModeloRef | null;
   }): Promise<void> {
@@ -60,9 +77,15 @@ export class CatalogSyncService {
       ingreso.modelo,
     );
 
-    if (variantes.length === 0) {
+    // Con estilo, solo la variante de ese estilo; sin estilo, todas.
+    const estilo = normalizarEstilo(ingreso.estilo);
+    const afectadas = estilo
+      ? variantes.filter((p) => mismoEstilo(p.estilo, estilo))
+      : variantes;
+
+    if (afectadas.length === 0) {
       const cat = categoriaDesdeCapitalizada(ingreso.categoria);
-      const id = buildProductId(cat, ingreso.marca, ingreso.modelo);
+      const id = buildProductId(cat, ingreso.marca, ingreso.modelo, estilo);
       // Colisión de slug: el producto ya existe con otro nombre similar. Se
       // revisa antes en vez de atrapar el error del INSERT, que dejaría
       // abortada la transacción de la compra en Postgres.
@@ -72,11 +95,12 @@ export class CatalogSyncService {
         nombre: combineMarcaModelo(ingreso.marca, ingreso.modelo),
         cat,
         marca: ingreso.marca,
+        estilo,
       });
       return;
     }
 
-    const deshabilitadas = variantes
+    const deshabilitadas = afectadas
       .filter((p) => !p.disponible && !p.ocultoPorAdmin)
       .map((p) => p.id);
     if (deshabilitadas.length > 0) await this.products.enable(deshabilitadas);
@@ -88,7 +112,7 @@ export class CatalogSyncService {
     }
   }
 
-  private nombreDe(ref: ModeloRef & { nombreProducto: string | null }) {
+  private nombreDe(ref: VarianteRef) {
     return ref.nombreProducto ?? combineMarcaModelo(ref.marca, ref.modelo);
   }
 }
