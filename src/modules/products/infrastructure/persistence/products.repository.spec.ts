@@ -53,7 +53,9 @@ describe('ProductsRepository.findByMarcaModelo', () => {
 
 describe('ProductsRepository.habilitarPorNombre', () => {
   it('habilitarPorNombre excluye las ocultas por el admin', async () => {
-    const prisma = { product: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) } };
+    const prisma = {
+      product: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
     await new ProductsRepository({ client: prisma } as any).habilitarPorNombre(
       'Rolex Submariner',
     );
