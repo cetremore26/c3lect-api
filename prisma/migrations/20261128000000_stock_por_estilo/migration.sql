@@ -117,7 +117,7 @@ SELECT
        ELSE round(c.precio * (1 - c.descuento_invitado / 100.0))::int END AS precio_final_invitado,
   CASE WHEN c.descuento_cuenta <= 0 THEN c.precio
        ELSE round(c.precio * (1 - c.descuento_cuenta / 100.0))::int END AS precio_final_cuenta
-FROM con_descuento c;;
+FROM con_descuento c;
 
 -- Se usa CREATE OR REPLACE (y no DROP + CREATE) para que Postgres conserve los
 -- permisos y las opciones de la vista fijados en 20261105000100 y 20261110000200.

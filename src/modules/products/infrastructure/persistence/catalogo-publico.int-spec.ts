@@ -110,6 +110,25 @@ const productos: Fila[] = [
     estilo: 'Blue White',
     imgs: ['j.webp'],
   },
+  // fila del estilo (con espacios) y fila sin estilo: gana la del estilo
+  {
+    id: 'r-curren-azul',
+    nombre: 'Curren 8500',
+    marca: 'Curren',
+    cat: 'reloj',
+    precio: 200000,
+    estilo: 'Azul',
+    imgs: ['k.webp'],
+  },
+  {
+    id: 'r-curren-rojo',
+    nombre: 'Curren 8500',
+    marca: 'Curren',
+    cat: 'reloj',
+    precio: 200000,
+    estilo: 'Rojo',
+    imgs: ['l.webp'],
+  },
   // excluidos de la vista: sin precio, sin imágenes, sin estilo
   {
     id: 'x-sin-precio',
@@ -147,6 +166,8 @@ const inventario = [
   { modelo: '8365', estilo: 'Black Silver', stock: 1 },
   { modelo: '8400', estilo: 'black silver', stock: 1 },
   { modelo: '8442', estilo: '', stock: 3 },
+  { modelo: '8500', estilo: ' Azul ', stock: 2 },
+  { modelo: '8500', estilo: '', stock: 7 },
 ];
 
 const promociones: (PromocionLike & { id: string })[] = [
@@ -289,6 +310,8 @@ describeDb('catalogo_publico (paridad SQL ↔ TypeScript)', () => {
         'r-curren-silver',
         'r-curren-mixto',
         'r-curren-sin-estilo',
+        'r-curren-azul',
+        'r-curren-rojo',
       ].sort(),
     );
   });
@@ -319,6 +342,11 @@ describeDb('catalogo_publico (paridad SQL ↔ TypeScript)', () => {
 
   it('cae a la fila sin estilo cuando no hay una del estilo', () => {
     expect(filas['r-curren-sin-estilo'].stock).toBe(3);
+  });
+
+  it('prefiere la fila del estilo sobre la fila sin estilo', () => {
+    expect(filas['r-curren-azul'].stock).toBe(2);
+    expect(filas['r-curren-rojo'].stock).toBe(7);
   });
 
   it.each(productos.slice(0, 4).map((p) => [p.id, p] as const))(
