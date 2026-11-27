@@ -14,9 +14,9 @@ import {
 // stock. Todos `in-transaction`: si inventario rechaza (stock insuficiente),
 // la operación que los originó se revierte.
 //
-// Los eventos de pedidos, ventas y compras todavía no traen el estilo: se pasa
-// `null` (o `''` en compras), que cae a la fila sin estilo del modelo. Cuando
-// cada evento lo traiga, pasarlo aquí.
+// Los eventos de ventas ya traen el estilo. Los de pedidos y compras todavía
+// no: se pasa `null` (o `''` en compras), que cae a la fila sin estilo del
+// modelo. Cuando cada evento lo traiga, pasarlo aquí.
 @Injectable()
 export class InventarioEventSubscribers implements OnModuleInit {
   constructor(
@@ -37,9 +37,7 @@ export class InventarioEventSubscribers implements OnModuleInit {
     this.events.subscribe(
       VentasDePedidoAnuladas,
       ({ anulacion }) =>
-        this.movimientos.revertirSalidaPorPedido(
-          anulacion.lineas.map((l) => ({ ...l, estilo: null })),
-        ),
+        this.movimientos.revertirSalidaPorPedido(anulacion.lineas),
       'in-transaction',
     );
     this.events.subscribe(
@@ -48,7 +46,7 @@ export class InventarioEventSubscribers implements OnModuleInit {
         this.movimientos.salidaPorVentaManual({
           marca: venta.marca,
           modelo: venta.modelo,
-          estilo: null,
+          estilo: venta.estilo,
         }),
       'in-transaction',
     );
@@ -58,7 +56,7 @@ export class InventarioEventSubscribers implements OnModuleInit {
         this.movimientos.revertirVentaManual({
           marca: venta.marca,
           modelo: venta.modelo,
-          estilo: null,
+          estilo: venta.estilo,
         }),
       'in-transaction',
     );

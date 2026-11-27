@@ -1,4 +1,8 @@
 import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
+import {
+  mismoEstilo,
+  normalizarEstilo,
+} from '../../../shared/domain/estilo.util';
 import { calcGananciaPorVenta } from './ganancia';
 
 export function calcularSaldoPendiente(
@@ -9,19 +13,34 @@ export function calcularSaldoPendiente(
 }
 
 // Las ventas de plataforma se guardan una fila por unidad: esto las vuelve a
-// juntar en líneas (marca, modelo, cantidad), en orden de primera aparición.
+// juntar en líneas (marca, modelo, estilo, cantidad), en orden de primera
+// aparición. El estilo se compara sin mayúsculas ni espacios sobrantes.
 export function agruparUnidadesPorModelo(
-  ventas: { marca: string | null; modelo: string }[],
-): { marca: string | null; modelo: string; cantidad: number }[] {
+  ventas: { marca: string | null; modelo: string; estilo: string | null }[],
+): {
+  marca: string | null;
+  modelo: string;
+  estilo: string | null;
+  cantidad: number;
+}[] {
   const lineas = new Map<
     string,
-    { marca: string | null; modelo: string; cantidad: number }
+    {
+      marca: string | null;
+      modelo: string;
+      estilo: string | null;
+      cantidad: number;
+    }
   >();
-  for (const { marca, modelo } of ventas) {
-    const clave = JSON.stringify([marca ?? '', modelo]);
+  for (const { marca, modelo, estilo } of ventas) {
+    const clave = JSON.stringify([
+      marca ?? '',
+      modelo,
+      normalizarEstilo(estilo).toLowerCase(),
+    ]);
     const linea = lineas.get(clave);
     if (linea) linea.cantidad += 1;
-    else lineas.set(clave, { marca, modelo, cantidad: 1 });
+    else lineas.set(clave, { marca, modelo, estilo, cantidad: 1 });
   }
   return [...lineas.values()];
 }
@@ -104,10 +123,11 @@ export function planVentaUpdate(
     (v ?? '').trim().toLowerCase();
   if (
     normalizar(dto.marca ?? existing.marca) !== normalizar(existing.marca) ||
-    normalizar(dto.modelo ?? existing.modelo) !== normalizar(existing.modelo)
+    normalizar(dto.modelo ?? existing.modelo) !== normalizar(existing.modelo) ||
+    (dto.estilo !== undefined && !mismoEstilo(dto.estilo, existing.estilo))
   ) {
     throw new BusinessRuleViolation(
-      'No se puede cambiar la marca ni el modelo de una venta: bórrala y créala de nuevo.',
+      'No se puede cambiar la marca, el modelo ni el estilo de una venta: bórrala y créala de nuevo.',
     );
   }
 
@@ -136,7 +156,7 @@ export function planVentaUpdate(
     celular: dto.celular !== undefined ? dto.celular : existing.celular,
     marca: existing.marca,
     modelo: existing.modelo,
-    estilo: dto.estilo !== undefined ? dto.estilo : existing.estilo,
+    estilo: existing.estilo,
     fuente: dto.fuente !== undefined ? dto.fuente : existing.fuente,
     precioVenta,
     costoProducto,
