@@ -1,4 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import {
+  mismoEstilo,
+  normalizarEstilo,
+} from '../../../../shared/domain/estilo.util';
 import { PrismaTransactionHost } from '../../../../shared/infrastructure/prisma/prisma-transaction.host';
 import {
   IngresoData,
@@ -7,7 +11,9 @@ import {
   SeedRow,
 } from '../../application/ports/inventario-repository.port';
 
-// Único dueño de la tabla inventario_maestro.
+// Único dueño de la tabla inventario_maestro. Hay una fila por (modelo,
+// estilo); el índice único distingue mayúsculas, así que el estilo siempre se
+// busca normalizado antes de escribir para no duplicar una variante.
 @Injectable()
 export class InventarioRepository implements InventarioRepositoryPort {
   constructor(private readonly db: PrismaTransactionHost) {}
@@ -20,24 +26,31 @@ export class InventarioRepository implements InventarioRepositoryPort {
 
   findStockPublico() {
     return this.db.client.inventarioMaestro.findMany({
-      select: { modelo: true, stock: true },
+      select: { modelo: true, estilo: true, stock: true },
     });
   }
 
-  findByModelo(modelo: string): Promise<InventarioItem | null> {
-    return this.db.client.inventarioMaestro.findUnique({ where: { modelo } });
+  async findByModeloEstilo(
+    modelo: string,
+    estilo: string,
+  ): Promise<InventarioItem | null> {
+    const filas = await this.db.client.inventarioMaestro.findMany({
+      where: { modelo },
+      orderBy: { createdAt: 'asc' },
+    });
+    return filas.find((f) => mismoEstilo(f.estilo, estilo)) ?? null;
   }
 
-  async buscarPorModelo(
+  async filasDelModelo(
     modelo: string,
     nombreCompletoLegado: string,
-  ): Promise<InventarioItem | null> {
-    const item = await this.findInsensitive(modelo);
-    if (item) return item;
+  ): Promise<InventarioItem[]> {
+    const filas = await this.filasInsensitive(modelo);
+    if (filas.length > 0) return filas;
     if (modelo !== nombreCompletoLegado) {
-      return this.findInsensitive(nombreCompletoLegado);
+      return this.filasInsensitive(nombreCompletoLegado);
     }
-    return null;
+    return [];
   }
 
   async descontar(id: string, cantidad: number): Promise<number | null> {
@@ -59,16 +72,26 @@ export class InventarioRepository implements InventarioRepositoryPort {
     return stock;
   }
 
-  async ajustarStockPorModelo(modelo: string, delta: number): Promise<void> {
-    await this.db.client.inventarioMaestro.updateMany({
-      where: { modelo },
+  async ajustarStockPorModelo(
+    modelo: string,
+    estilo: string,
+    delta: number,
+  ): Promise<void> {
+    const fila = await this.findByModeloEstilo(modelo, estilo);
+    if (!fila) return;
+    await this.db.client.inventarioMaestro.update({
+      where: { id: fila.id },
       data: { stock: { increment: delta } },
     });
   }
 
   async registrarIngreso(data: IngresoData): Promise<void> {
+    // Si ya hay una fila del mismo estilo escrito distinto ('Black Silver' vs
+    // 'black silver '), el upsert apunta a esa con su estilo guardado.
+    const existente = await this.findByModeloEstilo(data.modelo, data.estilo);
+    const estilo = existente?.estilo ?? normalizarEstilo(data.estilo);
     await this.db.client.inventarioMaestro.upsert({
-      where: { modelo: data.modelo },
+      where: { modelo_estilo: { modelo: data.modelo, estilo } },
       update: {
         marca: data.marca,
         stock: { increment: data.cantidad },
@@ -78,6 +101,7 @@ export class InventarioRepository implements InventarioRepositoryPort {
       create: {
         marca: data.marca,
         modelo: data.modelo,
+        estilo,
         stock: data.cantidad,
         costoUnitario: data.costoUnitario,
         categoria: data.categoria,
@@ -87,6 +111,7 @@ export class InventarioRepository implements InventarioRepositoryPort {
 
   async corregirPorModelo(
     modelo: string,
+    estilo: string,
     data: {
       marca: string | null;
       deltaStock: number;
@@ -94,8 +119,10 @@ export class InventarioRepository implements InventarioRepositoryPort {
       categoria: string;
     },
   ): Promise<void> {
-    await this.db.client.inventarioMaestro.updateMany({
-      where: { modelo },
+    const fila = await this.findByModeloEstilo(modelo, estilo);
+    if (!fila) return;
+    await this.db.client.inventarioMaestro.update({
+      where: { id: fila.id },
       data: {
         marca: data.marca,
         ...(data.deltaStock !== 0
@@ -142,9 +169,10 @@ export class InventarioRepository implements InventarioRepositoryPort {
     return stock;
   }
 
-  private findInsensitive(modelo: string): Promise<InventarioItem | null> {
-    return this.db.client.inventarioMaestro.findFirst({
+  private filasInsensitive(modelo: string): Promise<InventarioItem[]> {
+    return this.db.client.inventarioMaestro.findMany({
       where: { modelo: { equals: modelo, mode: 'insensitive' } },
+      orderBy: [{ estilo: 'asc' }, { createdAt: 'asc' }],
     });
   }
 }

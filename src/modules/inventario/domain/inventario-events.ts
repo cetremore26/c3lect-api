@@ -9,6 +9,18 @@ export interface ModeloRef {
   modelo: string;
 }
 
+/** Modelo más su estilo (variante); `null` = sin estilo. */
+export interface VarianteRef extends ModeloRef {
+  estilo: string | null;
+}
+
+/**
+ * Agotado/repuesto: `estilo` es el de la fila de inventario que se movió.
+ * `null` (fila sin estilo) afecta a todas las variantes del modelo; con
+ * estilo, solo a esa variante.
+ */
+export type RefDeStock = VarianteRef & { nombreProducto: string | null };
+
 /** El stock de un modelo llegó a cero: sus productos ya no se pueden vender. */
 export class StockAgotado implements DomainEvent {
   static readonly NAME = 'inventario.stock-agotado';
@@ -18,7 +30,7 @@ export class StockAgotado implements DomainEvent {
    * `nombreProducto` es el Product.nombre exacto cuando se conoce (flujo de
    * pedidos); si es null, el catálogo usa "marca modelo".
    */
-  constructor(readonly ref: ModeloRef & { nombreProducto: string | null }) {}
+  constructor(readonly ref: RefDeStock) {}
 }
 
 /** Volvió a haber stock de un modelo. */
@@ -26,7 +38,7 @@ export class StockRepuesto implements DomainEvent {
   static readonly NAME = 'inventario.stock-repuesto';
   readonly name = StockRepuesto.NAME;
 
-  constructor(readonly ref: ModeloRef & { nombreProducto: string | null }) {}
+  constructor(readonly ref: RefDeStock) {}
 }
 
 /** Entró (o se corrigió) mercancía de un modelo por una compra. */
@@ -35,7 +47,7 @@ export class MercanciaIngresada implements DomainEvent {
   readonly name = MercanciaIngresada.NAME;
 
   constructor(
-    readonly ingreso: ModeloRef & {
+    readonly ingreso: VarianteRef & {
       categoria: string;
       /** Stock resultante; null si el modelo no está en inventario. */
       stock: number | null;
@@ -55,7 +67,8 @@ export class SalidaPorPedidoRegistrada implements DomainEvent {
       orderId: string;
       cliente: string;
       celular: string | null;
-      lineas: (ModeloRef & {
+      /** `estilo` es el del producto vendido (lo guarda ventas). */
+      lineas: (VarianteRef & {
         cantidad: number;
         precioUnitario: number;
         costoUnitario: number;

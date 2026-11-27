@@ -13,6 +13,10 @@ import {
 // Adaptador de entrada: hechos de pedidos, ventas y compras → movimientos de
 // stock. Todos `in-transaction`: si inventario rechaza (stock insuficiente),
 // la operación que los originó se revierte.
+//
+// Los eventos de pedidos, ventas y compras todavía no traen el estilo: se pasa
+// `null` (o `''` en compras), que cae a la fila sin estilo del modelo. Cuando
+// cada evento lo traiga, pasarlo aquí.
 @Injectable()
 export class InventarioEventSubscribers implements OnModuleInit {
   constructor(
@@ -23,13 +27,19 @@ export class InventarioEventSubscribers implements OnModuleInit {
   onModuleInit() {
     this.events.subscribe(
       PedidoConfirmado,
-      ({ pedido }) => this.movimientos.salidaPorPedido(pedido),
+      ({ pedido }) =>
+        this.movimientos.salidaPorPedido({
+          ...pedido,
+          lineas: pedido.lineas.map((l) => ({ ...l, estilo: null })),
+        }),
       'in-transaction',
     );
     this.events.subscribe(
       VentasDePedidoAnuladas,
       ({ anulacion }) =>
-        this.movimientos.revertirSalidaPorPedido(anulacion.lineas),
+        this.movimientos.revertirSalidaPorPedido(
+          anulacion.lineas.map((l) => ({ ...l, estilo: null })),
+        ),
       'in-transaction',
     );
     this.events.subscribe(
@@ -38,6 +48,7 @@ export class InventarioEventSubscribers implements OnModuleInit {
         this.movimientos.salidaPorVentaManual({
           marca: venta.marca,
           modelo: venta.modelo,
+          estilo: null,
         }),
       'in-transaction',
     );
@@ -47,17 +58,25 @@ export class InventarioEventSubscribers implements OnModuleInit {
         this.movimientos.revertirVentaManual({
           marca: venta.marca,
           modelo: venta.modelo,
+          estilo: null,
         }),
       'in-transaction',
     );
     this.events.subscribe(
       CompraRegistrada,
-      ({ compra }) => this.movimientos.ingresoPorCompra(compra),
+      ({ compra }) =>
+        this.movimientos.ingresoPorCompra({ ...compra, estilo: '' }),
       'in-transaction',
     );
     this.events.subscribe(
       CompraCorregida,
-      ({ correccion }) => this.movimientos.correccionDeCompra(correccion),
+      ({ correccion }) =>
+        this.movimientos.correccionDeCompra({
+          anterior: { ...correccion.anterior, estilo: '' },
+          nueva: { ...correccion.nueva, estilo: '' },
+          filaCambio: correccion.modeloCambio,
+          identidadCambio: correccion.identidadCambio,
+        }),
       'in-transaction',
     );
   }
