@@ -71,6 +71,45 @@ const productos: Fila[] = [
     estilo: 'N/A',
     imgs: ['d.webp'],
   },
+  // varias variantes de un mismo modelo: el stock se cruza por estilo
+  {
+    id: 'r-curren-gold',
+    nombre: 'Curren 8365',
+    marca: 'Curren',
+    cat: 'reloj',
+    precio: 200000,
+    estilo: 'Black Gold',
+    imgs: ['g.webp'],
+  },
+  {
+    id: 'r-curren-silver',
+    nombre: 'Curren 8365',
+    marca: 'Curren',
+    cat: 'reloj',
+    precio: 200000,
+    estilo: 'Black Silver',
+    imgs: ['h.webp'],
+  },
+  // inventario con estilo en otro casing
+  {
+    id: 'r-curren-mixto',
+    nombre: 'Curren 8400',
+    marca: 'Curren',
+    cat: 'reloj',
+    precio: 200000,
+    estilo: 'Black Silver',
+    imgs: ['i.webp'],
+  },
+  // solo hay fila sin estilo: el producto cae a ella
+  {
+    id: 'r-curren-sin-estilo',
+    nombre: 'Curren 8442',
+    marca: 'Curren',
+    cat: 'reloj',
+    precio: 200000,
+    estilo: 'Blue White',
+    imgs: ['j.webp'],
+  },
   // excluidos de la vista: sin precio, sin imágenes, sin estilo
   {
     id: 'x-sin-precio',
@@ -102,8 +141,12 @@ const productos: Fila[] = [
 ];
 
 const inventario = [
-  { modelo: 'submariner', stock: 4 }, // distinto casing: la búsqueda no distingue
-  { modelo: 'Casio G-Shock', stock: 0 },
+  { modelo: 'submariner', estilo: '', stock: 4 }, // distinto casing: la búsqueda no distingue
+  { modelo: 'Casio G-Shock', estilo: '', stock: 0 },
+  { modelo: '8365', estilo: 'Black Gold', stock: 0 },
+  { modelo: '8365', estilo: 'Black Silver', stock: 1 },
+  { modelo: '8400', estilo: 'black silver', stock: 1 },
+  { modelo: '8442', estilo: '', stock: 3 },
 ];
 
 const promociones: (PromocionLike & { id: string })[] = [
@@ -174,6 +217,9 @@ describeDb('catalogo_publico (paridad SQL ↔ TypeScript)', () => {
     // Aislar el test de lo que ya haya en la base.
     await db.query('DELETE FROM promociones');
     await db.query('DELETE FROM inventario_maestro');
+    // Hasta que se retire el índice único por modelo (migración B), el test
+    // lo quita dentro de su transacción para poder tener varias variantes.
+    await db.query('DROP INDEX IF EXISTS inventario_maestro_modelo_key');
     for (const p of productos) {
       await db.query(
         `INSERT INTO productos (id, nombre, marca, cat, precio, estilo, display, imgs, disponible)
@@ -193,9 +239,9 @@ describeDb('catalogo_publico (paridad SQL ↔ TypeScript)', () => {
     }
     for (const i of inventario) {
       await db.query(
-        `INSERT INTO inventario_maestro (id, modelo, stock, updated_at)
-         VALUES (gen_random_uuid(), $1, $2, now())`,
-        [i.modelo, i.stock],
+        `INSERT INTO inventario_maestro (id, modelo, estilo, stock, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, now())`,
+        [i.modelo, i.estilo, i.stock],
       );
     }
     for (const pr of promociones) {
@@ -234,7 +280,16 @@ describeDb('catalogo_publico (paridad SQL ↔ TypeScript)', () => {
 
   it('solo publica productos completos (precio, estilo e imágenes)', () => {
     expect(Object.keys(filas).sort()).toEqual(
-      ['a-organizador', 'p-yara', 'r-casio-gshock', 'r-rolex-sub'].sort(),
+      [
+        'a-organizador',
+        'p-yara',
+        'r-casio-gshock',
+        'r-rolex-sub',
+        'r-curren-gold',
+        'r-curren-silver',
+        'r-curren-mixto',
+        'r-curren-sin-estilo',
+      ].sort(),
     );
   });
 
@@ -251,6 +306,19 @@ describeDb('catalogo_publico (paridad SQL ↔ TypeScript)', () => {
     expect(deriveMarcaModeloFromProduct(productos[0]).modelo).toBe(
       'Submariner',
     );
+  });
+
+  it('stock por variante: cada estilo ve su propia fila', () => {
+    expect(filas['r-curren-gold'].stock).toBe(0);
+    expect(filas['r-curren-silver'].stock).toBe(1);
+  });
+
+  it('estilo sin distinguir mayúsculas', () => {
+    expect(filas['r-curren-mixto'].stock).toBe(1);
+  });
+
+  it('cae a la fila sin estilo cuando no hay una del estilo', () => {
+    expect(filas['r-curren-sin-estilo'].stock).toBe(3);
   });
 
   it.each(productos.slice(0, 4).map((p) => [p.id, p] as const))(
