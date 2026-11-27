@@ -134,15 +134,38 @@ export class InventarioRepository implements InventarioRepositoryPort {
     });
   }
 
+  async modelosDesglosados(): Promise<string[]> {
+    const filas = await this.db.client.inventarioMaestro.findMany({
+      where: { estilo: { not: '' } },
+      select: { modelo: true, estilo: true },
+    });
+    return [
+      ...new Set(
+        filas
+          .filter((f) => normalizarEstilo(f.estilo) !== '')
+          .map((f) => f.modelo),
+      ),
+    ];
+  }
+
   async applySeed(modelosActivos: string[], filas: SeedRow[]): Promise<number> {
     const client = this.db.client;
+    const desglosados = await this.modelosDesglosados();
+    // Solo filas sin estilo, y nunca de un modelo desglosado (el nombre se
+    // compara sin distinguir mayúsculas, como filasDelModelo).
     await client.inventarioMaestro.deleteMany({
-      where: { modelo: { notIn: modelosActivos } },
+      where: {
+        estilo: '',
+        modelo: { notIn: modelosActivos },
+        NOT: desglosados.map((m) => ({
+          modelo: { equals: m, mode: 'insensitive' as const },
+        })),
+      },
     });
 
     for (const fila of filas) {
       await client.inventarioMaestro.upsert({
-        where: { modelo: fila.modelo },
+        where: { modelo_estilo: { modelo: fila.modelo, estilo: '' } },
         update: {
           marca: fila.marca,
           stock: fila.stock,
@@ -152,6 +175,7 @@ export class InventarioRepository implements InventarioRepositoryPort {
         create: {
           marca: fila.marca,
           modelo: fila.modelo,
+          estilo: '',
           stock: fila.stock,
           costoUnitario: fila.costoUnitario,
           categoria: fila.categoria,

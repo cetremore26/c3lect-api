@@ -97,6 +97,16 @@ export interface InventarioRepositoryPort {
     },
   ): Promise<void>;
 
-  /** Borra los modelos fuera de `modelosActivos` y hace upsert de `filas`. */
+  /**
+   * Modelos (nombre tal como está guardado) con alguna fila con estilo: su
+   * stock está desglosado y el recálculo no debe tocarlo.
+   */
+  modelosDesglosados(): Promise<string[]>;
+
+  /**
+   * Borra las filas sin estilo de los modelos fuera de `modelosActivos` y hace
+   * upsert de `filas` (siempre con estilo ''). Nunca borra ni toca modelos
+   * desglosados por estilo.
+   */
   applySeed(modelosActivos: string[], filas: SeedRow[]): Promise<number>;
 }

@@ -7,6 +7,7 @@ function makeService() {
     findAll: jest.fn(),
     findStockPublico: jest.fn(),
     applySeed: jest.fn(),
+    modelosDesglosados: jest.fn().mockResolvedValue([]),
   };
   const compras = { listar: jest.fn() };
   const ventas = { modelosVendidos: jest.fn() };
@@ -120,7 +121,11 @@ describe('InventarioService.seed', () => {
 
     const result = await service.seed();
 
-    expect(result).toEqual({ seeded: 1, modelos: ['Submariner'] });
+    expect(result).toEqual({
+      seeded: 1,
+      modelos: ['Submariner'],
+      omitidos: [],
+    });
   });
 
   it('registra en auditoria el recalculo con el userId y el conteo', async () => {
@@ -157,7 +162,7 @@ describe('InventarioService.seed', () => {
     const result = await service.seed();
 
     expect(repository.applySeed).toHaveBeenCalledWith([], []);
-    expect(result).toEqual({ seeded: 0, modelos: [] });
+    expect(result).toEqual({ seeded: 0, modelos: [], omitidos: [] });
     expect(audit.log).toHaveBeenCalledWith(
       'RECALCULAR',
       'inventario',
@@ -196,5 +201,81 @@ describe('InventarioService.seed', () => {
         },
       ],
     });
+  });
+});
+
+describe('InventarioService.seed con stock por estilo', () => {
+  const compra = (modelo: string, cantidad = 5) => ({
+    marca: 'Curren',
+    modelo,
+    cantidad,
+    costoUnitario: 100,
+    categoria: 'Reloj',
+  });
+
+  it('seed no toca modelos desglosados', async () => {
+    const { service, repository, compras, ventas } = makeService();
+    compras.listar.mockResolvedValue([compra('8365'), compra('Submariner')]);
+    ventas.modelosVendidos.mockResolvedValue([]);
+    repository.modelosDesglosados.mockResolvedValue(['8365']);
+    repository.applySeed.mockResolvedValue(1);
+
+    const result = await service.seed();
+
+    // 8365 no llega a las filas a sobrescribir.
+    expect(repository.applySeed).toHaveBeenCalledWith(
+      ['8365', 'Submariner'],
+      [expect.objectContaining({ modelo: 'Submariner', stock: 5 })],
+    );
+    expect(result.omitidos).toContain('8365');
+    expect(result.seeded).toBe(1);
+  });
+
+  it('compara los modelos desglosados sin distinguir mayusculas', async () => {
+    const { service, repository, compras, ventas } = makeService();
+    compras.listar.mockResolvedValue([compra('Gt-100')]);
+    ventas.modelosVendidos.mockResolvedValue([]);
+    repository.modelosDesglosados.mockResolvedValue(['GT-100']);
+    repository.applySeed.mockResolvedValue(0);
+
+    const result = await service.seed();
+
+    expect(repository.applySeed).toHaveBeenCalledWith(['Gt-100'], []);
+    expect(result.omitidos).toEqual(['GT-100']);
+  });
+
+  it('seed sigue recalculando modelos sin estilo', async () => {
+    const { service, repository, compras, ventas } = makeService();
+    compras.listar.mockResolvedValue([compra('Submariner', 5)]);
+    ventas.modelosVendidos.mockResolvedValue([{ modelo: 'Submariner' }]);
+    repository.applySeed.mockResolvedValue(1);
+
+    const result = await service.seed();
+
+    expect(repository.applySeed).toHaveBeenCalledWith(
+      ['Submariner'],
+      [expect.objectContaining({ modelo: 'Submariner', stock: 4 })],
+    );
+    expect(result).toEqual({
+      seeded: 1,
+      modelos: ['Submariner'],
+      omitidos: [],
+    });
+  });
+
+  it('los omitidos siguen en modelosActivos del evento (precios no borra sus precios) pero sin filas', async () => {
+    const { service, repository, compras, ventas, events } = makeService();
+    compras.listar.mockResolvedValue([compra('8365'), compra('Submariner')]);
+    ventas.modelosVendidos.mockResolvedValue([]);
+    // 'Lotus' esta desglosado y no tiene compras: tambien debe quedar activo.
+    repository.modelosDesglosados.mockResolvedValue(['8365', 'Lotus']);
+    repository.applySeed.mockResolvedValue(1);
+
+    await service.seed();
+
+    const { modelosActivos, filas } = events.of(InventarioRecalculado)[0]
+      .recalculo;
+    expect(modelosActivos.sort()).toEqual(['8365', 'Lotus', 'Submariner']);
+    expect(filas.map((f) => f.modelo)).toEqual(['Submariner']);
   });
 });

@@ -88,4 +88,42 @@ describeDb('InventarioRepository (integración)', () => {
       ).toHaveLength(1);
     });
   });
+
+  it('applySeed no borra ni pisa un modelo desglosado por estilo y sí recalcula el resto', async () => {
+    const id = randomUUID().slice(0, 8);
+    const desglosado = `INT-D-${id}`;
+    const plano = `INT-P-${id}`;
+    const huerfano = `INT-H-${id}`;
+    await enTransaccionRevertida(async () => {
+      // Basta una fila con estilo para que el modelo cuente como desglosado
+      // (modelo sigue siendo único hasta retirar ese índice).
+      await repo.registrarIngreso(ingreso(desglosado, 'Black Gold', 3));
+      await repo.registrarIngreso(ingreso(plano, '', 1));
+      await repo.registrarIngreso(ingreso(huerfano, '', 1));
+
+      const n = await repo.applySeed(
+        [plano],
+        [
+          {
+            modelo: plano,
+            marca: 'Curren',
+            stock: 9,
+            costoUnitario: 100,
+            categoria: 'Reloj',
+          },
+        ],
+      );
+
+      expect(n).toBe(1);
+      const filas = await host.client.inventarioMaestro.findMany({
+        where: { modelo: { in: [desglosado, plano, huerfano] } },
+      });
+      const stock = (m: string, e: string) =>
+        filas.find((f) => f.modelo === m && f.estilo === e)?.stock;
+      expect(stock(desglosado, 'Black Gold')).toBe(3);
+      expect(stock(plano, '')).toBe(9);
+      expect(stock(huerfano, '')).toBeUndefined();
+      expect(await repo.modelosDesglosados()).toContain(desglosado);
+    });
+  });
 });

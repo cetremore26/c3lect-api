@@ -38,6 +38,7 @@ function makeService(item: Fila | null = submariner) {
     registrarIngreso: jest.fn(),
     corregirPorModelo: jest.fn(),
     applySeed: jest.fn(),
+    modelosDesglosados: jest.fn(),
   };
   const events = fakeEventBus();
   const service = new MovimientosService(repo, events);
