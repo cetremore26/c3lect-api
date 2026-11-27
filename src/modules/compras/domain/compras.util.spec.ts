@@ -14,6 +14,7 @@ describe('planCompraUpdate', () => {
     cantidad: 5,
     costoUnitario: 900,
     categoria: 'Reloj',
+    estilo: '',
   };
 
   it('sin dto, conserva todos los valores existentes', () => {
@@ -26,7 +27,7 @@ describe('planCompraUpdate', () => {
       cantidad: 5,
       costoUnitario: 900,
       categoria: 'Reloj',
-      modeloCambio: false,
+      filaCambio: false,
       identidadCambio: false,
       actualizarPrecio: false,
     });
@@ -37,21 +38,21 @@ describe('planCompraUpdate', () => {
     expect(plan.costoTotal).toBe(9000); // 10 * 900
   });
 
-  it('cambiar el modelo marca modeloCambio e identidadCambio', () => {
+  it('cambiar el modelo marca filaCambio e identidadCambio', () => {
     const plan = planCompraUpdate(existente, { modelo: 'GMT-Master' });
-    expect(plan.modeloCambio).toBe(true);
+    expect(plan.filaCambio).toBe(true);
     expect(plan.identidadCambio).toBe(true);
   });
 
-  it('cambiar solo la marca marca identidadCambio pero no modeloCambio', () => {
+  it('cambiar solo la marca marca identidadCambio pero no filaCambio', () => {
     const plan = planCompraUpdate(existente, { marca: 'Tudor' });
-    expect(plan.modeloCambio).toBe(false);
+    expect(plan.filaCambio).toBe(false);
     expect(plan.identidadCambio).toBe(true);
   });
 
   it('modelo igual al existente no cuenta como cambio', () => {
     const plan = planCompraUpdate(existente, { modelo: 'Submariner' });
-    expect(plan.modeloCambio).toBe(false);
+    expect(plan.filaCambio).toBe(false);
     expect(plan.identidadCambio).toBe(false);
   });
 
@@ -72,5 +73,31 @@ describe('planCompraUpdate', () => {
 
     const sinFecha = planCompraUpdate(existente, {});
     expect(sinFecha.fecha).toBe(existente.fecha);
+  });
+
+  it('cambiar el estilo marca filaCambio pero no identidadCambio ni precios', () => {
+    const plan = planCompraUpdate(
+      { ...existente, estilo: 'Café' },
+      { estilo: 'Gris' },
+    );
+    expect(plan.estilo).toBe('Gris');
+    expect(plan.filaCambio).toBe(true);
+    expect(plan.identidadCambio).toBe(false);
+    expect(plan.actualizarPrecio).toBe(false);
+  });
+
+  it('el estilo se compara sin mayusculas ni espacios', () => {
+    const plan = planCompraUpdate(
+      { ...existente, estilo: 'café' },
+      { estilo: 'Café ' },
+    );
+    expect(plan.filaCambio).toBe(false);
+    expect(plan.estilo).toBe('Café');
+  });
+
+  it('sin estilo en el dto conserva el existente', () => {
+    const plan = planCompraUpdate({ ...existente, estilo: 'Café' }, {});
+    expect(plan.estilo).toBe('Café');
+    expect(plan.filaCambio).toBe(false);
   });
 });

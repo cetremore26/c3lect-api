@@ -6,6 +6,7 @@ import type { EventBusPort } from '../../../shared/application/ports/event-bus.p
 import { UNIT_OF_WORK } from '../../../shared/application/ports/unit-of-work.port';
 import type { UnitOfWorkPort } from '../../../shared/application/ports/unit-of-work.port';
 import { NotFoundError } from '../../../shared/domain/domain-error';
+import { normalizarEstilo } from '../../../shared/domain/estilo.util';
 import { combineMarcaModelo } from '../../../shared/domain/marca-modelo.util';
 import { CompraCorregida, CompraRegistrada } from '../domain/compra-events';
 import {
@@ -20,6 +21,7 @@ export interface CreateCompraCommand {
   fecha: string;
   marca: string;
   modelo: string;
+  estilo?: string;
   cantidad: number;
   costoUnitario: number;
   categoria: string;
@@ -40,12 +42,14 @@ export class ComprasService {
   // CompraRegistrada escribiendo en sus propias tablas.
   async create(cmd: CreateCompraCommand, userId?: string) {
     const costoTotal = costoTotalCompra(cmd.cantidad, cmd.costoUnitario);
+    const estilo = normalizarEstilo(cmd.estilo);
 
     const compra = await this.uow.run(async () => {
       const nueva = await this.comprasRepository.create({
         fecha: new Date(cmd.fecha),
         marca: cmd.marca,
         modelo: cmd.modelo,
+        estilo,
         cantidad: cmd.cantidad,
         costoUnitario: cmd.costoUnitario,
         costoTotal,
@@ -56,6 +60,7 @@ export class ComprasService {
           compraId: nueva.id,
           marca: cmd.marca,
           modelo: cmd.modelo,
+          estilo,
           cantidad: cmd.cantidad,
           costoUnitario: cmd.costoUnitario,
           categoria: cmd.categoria,
@@ -88,16 +93,18 @@ export class ComprasService {
           anterior: {
             marca: existing.marca,
             modelo: existing.modelo,
+            estilo: existing.estilo,
             cantidad: existing.cantidad,
           },
           nueva: {
             marca: plan.marca,
             modelo: plan.modelo,
+            estilo: plan.estilo,
             cantidad: plan.cantidad,
             costoUnitario: plan.costoUnitario,
             categoria: plan.categoria,
           },
-          modeloCambio: plan.modeloCambio,
+          filaCambio: plan.filaCambio,
           identidadCambio: plan.identidadCambio,
           actualizarPrecio: plan.actualizarPrecio,
         }),

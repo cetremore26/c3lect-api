@@ -29,6 +29,12 @@ export class UpdateCompraDto implements CompraCambios {
   @MaxLength(150)
   modelo?: string;
 
+  @ApiPropertyOptional({ description: 'Estilo (variante) de la compra' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  estilo?: string;
+
   @ApiPropertyOptional({ minimum: 1 })
   @IsOptional()
   @IsInt()

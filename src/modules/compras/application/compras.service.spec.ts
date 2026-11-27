@@ -27,6 +27,7 @@ const existente = {
   costoUnitario: 900,
   costoTotal: 4500,
   categoria: 'Reloj',
+  estilo: '',
   createdAt: new Date('2026-01-01'),
 };
 
@@ -63,11 +64,35 @@ describe('ComprasService.create', () => {
         compraId: 'compra-1',
         marca: 'Rolex',
         modelo: 'Submariner',
+        estilo: '',
         cantidad: 5,
         costoUnitario: 900,
         categoria: 'Reloj',
       }),
     ]);
+  });
+
+  it('normaliza y persiste el estilo cuando viene', async () => {
+    const { service, repository, events } = makeService();
+    repository.create.mockResolvedValue({ id: 'compra-1' });
+
+    await service.create({ ...dto, estilo: '  Café ' });
+
+    expect(repository.create).toHaveBeenCalledWith(
+      expect.objectContaining({ estilo: 'Café' }),
+    );
+    expect(events.of(CompraRegistrada)[0].compra.estilo).toBe('Café');
+  });
+
+  it('persiste estilo vacio cuando no viene', async () => {
+    const { service, repository } = makeService();
+    repository.create.mockResolvedValue({ id: 'compra-1' });
+
+    await service.create(dto);
+
+    expect(repository.create).toHaveBeenCalledWith(
+      expect.objectContaining({ estilo: '' }),
+    );
   });
 
   it('registra la creacion en auditoria con el total formateado', async () => {
@@ -110,18 +135,39 @@ describe('ComprasService.update', () => {
     const [evento] = events.of(CompraCorregida);
     expect(evento.correccion).toEqual({
       compraId: 'compra-1',
-      anterior: { marca: 'Rolex', modelo: 'Submariner', cantidad: 5 },
+      anterior: {
+        marca: 'Rolex',
+        modelo: 'Submariner',
+        estilo: '',
+        cantidad: 5,
+      },
       nueva: {
         marca: 'Rolex',
         modelo: 'Daytona',
+        estilo: '',
         cantidad: 2,
         costoUnitario: 900,
         categoria: 'Reloj',
       },
-      modeloCambio: true,
+      filaCambio: true,
       identidadCambio: true,
       actualizarPrecio: true,
     });
+  });
+
+  it('un cambio solo de estilo publica filaCambio sin identidadCambio', async () => {
+    const { service, repository, events } = makeService();
+    repository.findById.mockResolvedValue({ ...existente, estilo: 'Café' });
+    repository.update.mockResolvedValue({ id: 'compra-1' });
+
+    await service.update('compra-1', { estilo: 'Gris' });
+
+    const [evento] = events.of(CompraCorregida);
+    expect(evento.correccion.anterior.estilo).toBe('Café');
+    expect(evento.correccion.nueva.estilo).toBe('Gris');
+    expect(evento.correccion.filaCambio).toBe(true);
+    expect(evento.correccion.identidadCambio).toBe(false);
+    expect(evento.correccion.actualizarPrecio).toBe(false);
   });
 
   it('registra la edicion en auditoria', async () => {

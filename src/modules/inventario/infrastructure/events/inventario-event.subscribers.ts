@@ -14,9 +14,8 @@ import {
 // stock. Todos `in-transaction`: si inventario rechaza (stock insuficiente),
 // la operación que los originó se revierte.
 //
-// Los eventos de ventas y de pedidos ya traen el estilo. Los de compras
-// todavía no: se pasa `''`, que cae a la fila sin estilo del modelo. Cuando
-// cada evento lo traiga, pasarlo aquí.
+// Todos los eventos traen el estilo (`''` = sin estilo, la fila base del
+// modelo).
 @Injectable()
 export class InventarioEventSubscribers implements OnModuleInit {
   constructor(
@@ -58,17 +57,16 @@ export class InventarioEventSubscribers implements OnModuleInit {
     );
     this.events.subscribe(
       CompraRegistrada,
-      ({ compra }) =>
-        this.movimientos.ingresoPorCompra({ ...compra, estilo: '' }),
+      ({ compra }) => this.movimientos.ingresoPorCompra(compra),
       'in-transaction',
     );
     this.events.subscribe(
       CompraCorregida,
       ({ correccion }) =>
         this.movimientos.correccionDeCompra({
-          anterior: { ...correccion.anterior, estilo: '' },
-          nueva: { ...correccion.nueva, estilo: '' },
-          filaCambio: correccion.modeloCambio,
+          anterior: correccion.anterior,
+          nueva: correccion.nueva,
+          filaCambio: correccion.filaCambio,
           identidadCambio: correccion.identidadCambio,
         }),
       'in-transaction',
