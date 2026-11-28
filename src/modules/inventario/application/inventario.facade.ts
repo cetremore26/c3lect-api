@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { elegirFila } from '../domain/inventario.util';
+import type { FilaElegida } from '../domain/inventario.util';
 import { INVENTARIO_REPOSITORY } from './ports/inventario-repository.port';
 import type {
   InventarioItem,
@@ -17,20 +18,22 @@ export class InventarioFacade {
   ) {}
 
   /**
-   * Fila de inventario del modelo y estilo según `elegirFila`, o null si no
-   * está rastreado o si el modelo está desglosado por estilo y no se dio uno
-   * que coincida (la confirmación del pedido es la que lo rechaza).
+   * Fila de inventario del modelo y estilo según `elegirFila`:
+   * - `fila`: la que se descontaría;
+   * - `falta-estilo`: el modelo está rastreado y desglosado por estilo, pero no
+   *   hay fila para ese estilo (o no se dio uno). No hay stock que vender: la
+   *   confirmación del pedido lo rechazaría;
+   * - `no-rastreado`: el modelo no está en inventario.
    */
   async buscarPorModelo(
     modelo: string,
     nombreCompletoLegado: string,
     estilo: string | null = null,
-  ): Promise<InventarioItem | null> {
+  ): Promise<FilaElegida<InventarioItem>> {
     const filas = await this.inventario.filasDelModelo(
       modelo,
       nombreCompletoLegado,
     );
-    const elegida = elegirFila(filas, estilo);
-    return elegida.tipo === 'fila' ? elegida.item : null;
+    return elegirFila(filas, estilo);
   }
 }

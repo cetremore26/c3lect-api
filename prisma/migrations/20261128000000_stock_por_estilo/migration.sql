@@ -11,10 +11,12 @@ ALTER TABLE "purchases" ADD COLUMN "estilo" TEXT NOT NULL DEFAULT '';
 CREATE UNIQUE INDEX "inventario_maestro_modelo_estilo_key" ON "inventario_maestro"("modelo", "estilo");
 
 -- La vista cruza el stock primero por modelo+estilo, luego por la fila sin
--- estilo y por último por el nombre legado. Con todas las filas en '' da el
--- mismo resultado que antes. Misma lista de columnas y mismo orden que la
--- definición original.
--- GEMELO: inventario.repository.ts (buscarPorModelo).
+-- estilo y por último por el nombre legado. Si el modelo está en inventario
+-- pero no hay fila para la variante, el stock es 0 (no NULL, que la tienda lee
+-- como ilimitado). Con todas las filas en '' da el mismo resultado que antes.
+-- Misma lista de columnas y mismo orden que la definición original.
+-- GEMELO: inventario.repository.ts (filasDelModelo) + inventario.util.ts
+-- (elegirFila).
 CREATE OR REPLACE VIEW "public"."catalogo_publico" WITH (security_invoker = false) AS
 WITH visibles AS (
   SELECT
@@ -39,10 +41,10 @@ con_stock AS (
     v.*,
     COALESCE(
       -- 1) Fila del mismo modelo y del mismo estilo (sin distinguir
-      --    mayúsculas ni espacios en los bordes).
+      --    mayúsculas ni espacios, tabuladores o saltos de línea en los bordes).
       (SELECT i.stock FROM "public"."inventario_maestro" i
         WHERE lower(i.modelo) = lower(v.modelo_derivado)
-          AND lower(btrim(i.estilo)) = lower(btrim(v.estilo)) LIMIT 1),
+          AND lower(btrim(i.estilo, E' \t\n\r')) = lower(btrim(v.estilo, E' \t\n\r')) LIMIT 1),
       -- 2) Fila del modelo sin estilo (inventario no desglosado).
       (SELECT i.stock FROM "public"."inventario_maestro" i
         WHERE lower(i.modelo) = lower(v.modelo_derivado)
@@ -52,7 +54,15 @@ con_stock AS (
         (SELECT i.stock FROM "public"."inventario_maestro" i
           WHERE lower(i.modelo) = lower(v.nombre)
             AND i.estilo = '' LIMIT 1)
-      END
+      END,
+      -- 4) El modelo está en inventario pero sin fila para esta variante
+      --    (desglosado por estilo): no hay stock.
+      CASE WHEN EXISTS (SELECT 1 FROM "public"."inventario_maestro" i
+        WHERE lower(i.modelo) = lower(v.modelo_derivado)) THEN 0 END,
+      -- 5) Lo mismo por el nombre legado.
+      CASE WHEN lower(v.modelo_derivado) <> lower(v.nombre)
+        AND EXISTS (SELECT 1 FROM "public"."inventario_maestro" i
+          WHERE lower(i.modelo) = lower(v.nombre)) THEN 0 END
     ) AS stock
   FROM visibles v
 ),

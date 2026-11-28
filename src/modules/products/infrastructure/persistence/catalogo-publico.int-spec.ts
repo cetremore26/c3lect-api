@@ -129,6 +129,37 @@ const productos: Fila[] = [
     estilo: 'Rojo',
     imgs: ['l.webp'],
   },
+  // modelo rastreado (8365 tiene filas por estilo) sin fila para este estilo:
+  // stock 0, no ilimitado (el backend lo trata como falta-estilo)
+  {
+    id: 'r-curren-sin-fila',
+    nombre: 'Curren 8365',
+    marca: 'Curren',
+    cat: 'reloj',
+    precio: 200000,
+    estilo: 'Rojo',
+    imgs: ['m.webp'],
+  },
+  // lo mismo por el nombre legado: solo hay una fila 'Casio Edifice' de otro estilo
+  {
+    id: 'r-casio-edifice',
+    nombre: 'Casio Edifice',
+    marca: 'Casio',
+    cat: 'reloj',
+    precio: 300000,
+    estilo: 'Rojo',
+    imgs: ['n.webp'],
+  },
+  // tabuladores y saltos de línea en los bordes del estilo, en ambos lados
+  {
+    id: 'r-curren-verde',
+    nombre: 'Curren 8600',
+    marca: 'Curren',
+    cat: 'reloj',
+    precio: 200000,
+    estilo: 'Verde\t',
+    imgs: ['o.webp'],
+  },
   // excluidos de la vista: sin precio, sin imágenes, sin estilo
   {
     id: 'x-sin-precio',
@@ -168,6 +199,8 @@ const inventario = [
   { modelo: '8442', estilo: '', stock: 3 },
   { modelo: '8500', estilo: ' Azul ', stock: 2 },
   { modelo: '8500', estilo: '', stock: 7 },
+  { modelo: 'Casio Edifice', estilo: 'Negro', stock: 2 },
+  { modelo: '8600', estilo: '\nVerde\r', stock: 4 },
 ];
 
 const promociones: (PromocionLike & { id: string })[] = [
@@ -309,6 +342,9 @@ describeDb('catalogo_publico (paridad SQL ↔ TypeScript)', () => {
         'r-curren-sin-estilo',
         'r-curren-azul',
         'r-curren-rojo',
+        'r-curren-sin-fila',
+        'r-casio-edifice',
+        'r-curren-verde',
       ].sort(),
     );
   });
@@ -344,6 +380,15 @@ describeDb('catalogo_publico (paridad SQL ↔ TypeScript)', () => {
   it('prefiere la fila del estilo sobre la fila sin estilo', () => {
     expect(filas['r-curren-azul'].stock).toBe(2);
     expect(filas['r-curren-rojo'].stock).toBe(7);
+  });
+
+  it('modelo rastreado sin fila para el estilo: stock 0, no null', () => {
+    expect(filas['r-curren-sin-fila'].stock).toBe(0);
+    expect(filas['r-casio-edifice'].stock).toBe(0);
+  });
+
+  it('recorta tabuladores y saltos de línea del estilo en ambos lados', () => {
+    expect(filas['r-curren-verde'].stock).toBe(4);
   });
 
   it.each(productos.slice(0, 4).map((p) => [p.id, p] as const))(
