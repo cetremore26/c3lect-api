@@ -12,6 +12,12 @@ export interface CompraData {
   cantidad: number;
   costoUnitario: number;
   categoria: string;
+  /**
+   * De qué estilo son las unidades que el modelo ya tenía sin estilo. Solo
+   * viaja hasta inventario (no se guarda en la compra) y solo cuando el admin
+   * lo indicó al agregar un estilo nuevo.
+   */
+  estiloExistente?: string;
 }
 
 export class CompraRegistrada implements DomainEvent {

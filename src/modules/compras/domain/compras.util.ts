@@ -25,6 +25,8 @@ export interface CompraCambios {
   marca?: string;
   modelo?: string;
   estilo?: string;
+  /** Ver `CompraData.estiloExistente`: no se guarda en la compra. */
+  estiloExistente?: string;
   cantidad?: number;
   costoUnitario?: number;
   categoria?: string;

@@ -84,6 +84,35 @@ describe('ComprasService.create', () => {
     expect(events.of(CompraRegistrada)[0].compra.estilo).toBe('Café');
   });
 
+  it('pasa estiloExistente normalizado en CompraRegistrada sin guardarlo en la compra', async () => {
+    const { service, repository, events } = makeService();
+    repository.create.mockResolvedValue({ id: 'compra-1' });
+
+    await service.create({
+      ...dto,
+      estilo: 'Black Gold',
+      estiloExistente: ' Black Silver ',
+    });
+
+    expect(events.of(CompraRegistrada)[0].compra.estiloExistente).toBe(
+      'Black Silver',
+    );
+    expect(repository.create).toHaveBeenCalledWith(
+      expect.not.objectContaining({ estiloExistente: expect.anything() }),
+    );
+  });
+
+  it('sin estiloExistente, el evento no lo lleva', async () => {
+    const { service, repository, events } = makeService();
+    repository.create.mockResolvedValue({ id: 'compra-1' });
+
+    await service.create({ ...dto, estiloExistente: '  ' });
+
+    expect(events.of(CompraRegistrada)[0].compra).not.toHaveProperty(
+      'estiloExistente',
+    );
+  });
+
   it('persiste estilo vacio cuando no viene', async () => {
     const { service, repository } = makeService();
     repository.create.mockResolvedValue({ id: 'compra-1' });
@@ -168,6 +197,24 @@ describe('ComprasService.update', () => {
     expect(evento.correccion.filaCambio).toBe(true);
     expect(evento.correccion.identidadCambio).toBe(false);
     expect(evento.correccion.actualizarPrecio).toBe(false);
+  });
+
+  it('pasa estiloExistente normalizado en la compra nueva de CompraCorregida', async () => {
+    const { service, repository, events } = makeService();
+    repository.findById.mockResolvedValue(existente);
+    repository.update.mockResolvedValue({ id: 'compra-1' });
+
+    await service.update('compra-1', {
+      estilo: 'Black Gold',
+      estiloExistente: 'Black Silver ',
+    });
+
+    const [evento] = events.of(CompraCorregida);
+    expect(evento.correccion.nueva.estiloExistente).toBe('Black Silver');
+    expect(repository.update).toHaveBeenCalledWith(
+      'compra-1',
+      expect.not.objectContaining({ estiloExistente: expect.anything() }),
+    );
   });
 
   it('registra la edicion en auditoria', async () => {

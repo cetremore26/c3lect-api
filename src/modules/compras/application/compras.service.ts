@@ -22,9 +22,17 @@ export interface CreateCompraCommand {
   marca: string;
   modelo: string;
   estilo?: string;
+  /** Ver `CompraData.estiloExistente`: no se guarda en la compra. */
+  estiloExistente?: string;
   cantidad: number;
   costoUnitario: number;
   categoria: string;
+}
+
+/** `estiloExistente` normalizado, solo si viene con texto. */
+function conEstiloExistente(estiloExistente: string | undefined) {
+  const estilo = normalizarEstilo(estiloExistente);
+  return estilo ? { estiloExistente: estilo } : {};
 }
 
 @Injectable()
@@ -64,6 +72,7 @@ export class ComprasService {
           cantidad: cmd.cantidad,
           costoUnitario: cmd.costoUnitario,
           categoria: cmd.categoria,
+          ...conEstiloExistente(cmd.estiloExistente),
         }),
       );
       return nueva;
@@ -103,6 +112,7 @@ export class ComprasService {
             cantidad: plan.cantidad,
             costoUnitario: plan.costoUnitario,
             categoria: plan.categoria,
+            ...conEstiloExistente(dto.estiloExistente),
           },
           filaCambio: plan.filaCambio,
           identidadCambio: plan.identidadCambio,
