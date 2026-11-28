@@ -16,11 +16,20 @@
  *   --dry-run  (por defecto) Solo lee e imprime el plan. No escribe nada.
  *   --aplicar  Aplica el plan en UNA transacción: vuelve a leer las filas y a
  *              validar el plan dentro de ella, crea las filas por estilo, borra
- *              las filas sin estilo, muestra el producto y registra todo en
- *              audit_log. Cualquier error revierte todo.
+ *              las filas sin estilo, muestra el producto (si corresponde) y
+ *              registra todo en audit_log. Cualquier error revierte todo.
  *
  * Es idempotente: un modelo que ya tiene filas con estilo se omite, así que
  * correrlo de nuevo no cambia nada.
+ *
+ * Protecciones (en --dry-run y otra vez dentro de la transacción de --aplicar):
+ *   - Aborta si algún modelo guardado difiere de una clave del conteo solo en
+ *     mayúsculas (el plan compara el modelo exacto y lo omitiría en silencio).
+ *   - Aborta si algún estilo contado no tiene un producto del catálogo con
+ *     nombre `marca + ' ' + modelo` y ese mismo estilo (exacto, recortado).
+ *   - El producto solo se muestra si el modelo 8365 se desglosa en esta misma
+ *     corrida. Si se omite, conserva su fila sin estilo y el producto no se toca.
+ *   - Avisa de los modelos omitidos que conservan una fila sin estilo con stock.
  */
 import { Prisma, PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -28,6 +37,10 @@ import { Pool } from 'pg';
 import {
   ConteoPorEstilo,
   PlanDesglose,
+  decidirMostrarProducto,
+  estilosSinProducto,
+  modelosConOtrasMayusculas,
+  omitidosConSinEstilo,
   planDesglose,
 } from '../src/modules/inventario/domain/desglose';
 
@@ -50,6 +63,8 @@ const CONTEO: ConteoPorEstilo = {
 };
 
 const PRODUCTO_A_MOSTRAR = 'r-curren-8365-black-gold';
+/** Modelo de inventario cuyo stock compartido obligó a ocultar el producto. */
+const MODELO_DEL_PRODUCTO = '8365';
 const AUTOR = 'script desglose-stock-por-estilo';
 
 type Cliente = PrismaClient | Prisma.TransactionClient;
@@ -62,6 +77,13 @@ interface FilaInventario {
   stock: number;
   costoUnitario: number;
   categoria: string;
+}
+
+interface Preparacion {
+  filas: FilaInventario[];
+  plan: PlanDesglose;
+  mostrarProducto: { mostrar: boolean; motivo: string };
+  avisos: { modelo: string; stock: number }[];
 }
 
 function leerModo(argv: string[]): 'dry-run' | 'aplicar' {
@@ -84,9 +106,17 @@ function destinoEnmascarado(url: string): string {
   return `${u.protocol}//${u.username ? `${u.username}${u.password ? `:${u.password}` : ''}@` : ''}${u.host}${u.pathname}`;
 }
 
+/**
+ * Filas de inventario de los modelos contados, sin distinguir mayúsculas, para
+ * poder detectar un modelo guardado con otras mayúsculas.
+ */
 function leerFilas(client: Cliente): Promise<FilaInventario[]> {
   return client.inventarioMaestro.findMany({
-    where: { modelo: { in: Object.keys(CONTEO) } },
+    where: {
+      OR: Object.keys(CONTEO).map((modelo) => ({
+        modelo: { equals: modelo, mode: 'insensitive' as const },
+      })),
+    },
     select: {
       id: true,
       marca: true,
@@ -100,11 +130,79 @@ function leerFilas(client: Cliente): Promise<FilaInventario[]> {
   });
 }
 
-function leerProducto(client: Cliente) {
-  return client.product.findUnique({
-    where: { id: PRODUCTO_A_MOSTRAR },
-    select: { id: true, ocultoPorAdmin: true },
+/** Nombre del catálogo de cada modelo contado: marca + ' ' + modelo. */
+function nombresCatalogo(filas: FilaInventario[]): Record<string, string> {
+  const nombres: Record<string, string> = {};
+  for (const modelo of Object.keys(CONTEO)) {
+    const fila =
+      filas.find((f) => f.modelo === modelo && f.estilo === '') ??
+      filas.find((f) => f.modelo === modelo && f.marca?.trim());
+    const marca = fila?.marca?.trim();
+    if (marca) nombres[modelo] = `${marca} ${modelo}`;
+  }
+  return nombres;
+}
+
+/**
+ * Lee todo lo necesario y valida el plan completo. Lanza si algo no cuadra;
+ * dentro de la transacción eso revierte todo.
+ */
+async function preparar(client: Cliente): Promise<Preparacion> {
+  const filas = await leerFilas(client);
+
+  const conflictos = modelosConOtrasMayusculas(
+    filas.map((f) => f.modelo),
+    CONTEO,
+  );
+  if (conflictos.length > 0) {
+    throw new Error(
+      `modelos de inventario que difieren del conteo solo en mayúsculas: ${conflictos
+        .map((c) => `"${c.guardado}" (conteo: "${c.contado}")`)
+        .join(
+          ', ',
+        )}. Hay que corregir el conteo o el inventario antes de seguir.`,
+    );
+  }
+
+  const plan = planDesglose(filas, CONTEO);
+  if ('error' in plan) throw new Error(`plan inválido: ${plan.error}`);
+
+  const nombrePorModelo = nombresCatalogo(filas);
+  const productos = await client.product.findMany({
+    where: { nombre: { in: Object.values(nombrePorModelo) } },
+    select: { nombre: true, estilo: true },
   });
+  const faltantes = estilosSinProducto(CONTEO, nombrePorModelo, productos);
+  if (faltantes.length > 0) {
+    throw new Error(
+      `estilos contados sin producto en el catálogo: ${faltantes
+        .map(
+          (f) =>
+            `"${f.modelo}" / "${f.estilo}" (${f.nombre ? `nombre "${f.nombre}"` : 'sin marca en inventario'})`,
+        )
+        .join(', ')}`,
+    );
+  }
+
+  const producto = await client.product.findUnique({
+    where: { id: PRODUCTO_A_MOSTRAR },
+    select: { ocultoPorAdmin: true },
+  });
+  const mostrarProducto = decidirMostrarProducto(
+    plan,
+    MODELO_DEL_PRODUCTO,
+    producto,
+  );
+  if ('error' in mostrarProducto) {
+    throw new Error(`${PRODUCTO_A_MOSTRAR}: ${mostrarProducto.error}`);
+  }
+
+  return {
+    filas,
+    plan,
+    mostrarProducto,
+    avisos: omitidosConSinEstilo(filas, CONTEO, plan),
+  };
 }
 
 function descripcionDesglose(
@@ -119,11 +217,26 @@ function descripcionDesglose(
   return `Desglose de stock por estilo del modelo "${modelo}" (conteo físico): ${estilos}. Reemplaza la fila sin estilo con stock ${stockAnterior}.`;
 }
 
-function imprimirPlan(
-  filas: FilaInventario[],
-  plan: PlanDesglose,
-  producto: { ocultoPorAdmin: boolean } | null,
-): void {
+function imprimirAvisos(avisos: Preparacion['avisos']): void {
+  for (const a of avisos) {
+    console.log(
+      `AVISO: "${a.modelo}" omitido pero conserva fila sin estilo con stock ${a.stock}`,
+    );
+  }
+}
+
+function imprimirProducto(decision: Preparacion['mostrarProducto']): void {
+  console.log(
+    `Producto ${PRODUCTO_A_MOSTRAR}: ${decision.mostrar ? 'SE MUESTRA' : 'no se muestra'} (${decision.motivo}).`,
+  );
+}
+
+function imprimirPlan({
+  filas,
+  plan,
+  mostrarProducto,
+  avisos,
+}: Preparacion): void {
   const omitidos = Object.keys(CONTEO).filter(
     (m) =>
       !plan.borrarSinEstilo.includes(m) && filas.some((f) => f.modelo === m),
@@ -151,31 +264,15 @@ function imprimirPlan(
   if (omitidos.length > 0) {
     console.log(`Ya desglosados (se omiten): ${omitidos.join(', ')}`);
   }
-
-  if (!producto) {
-    console.log(`Producto ${PRODUCTO_A_MOSTRAR}: NO EXISTE (se abortaría).`);
-  } else if (producto.ocultoPorAdmin) {
-    console.log(
-      `Producto ${PRODUCTO_A_MOSTRAR}: oculto_por_admin = true → se pondría en false.`,
-    );
-  } else {
-    console.log(
-      `Producto ${PRODUCTO_A_MOSTRAR}: ya visible (oculto_por_admin = false), no se toca.`,
-    );
-  }
+  imprimirAvisos(avisos);
+  imprimirProducto(mostrarProducto);
 }
 
 async function aplicar(prisma: PrismaClient): Promise<void> {
   const resumen = await prisma.$transaction(
     async (tx) => {
-      // Se vuelve a leer y a validar dentro de la transacción.
-      const filas = await leerFilas(tx);
-      const plan = planDesglose(filas, CONTEO);
-      if ('error' in plan) throw new Error(`Plan inválido: ${plan.error}`);
-      const producto = await leerProducto(tx);
-      if (!producto) {
-        throw new Error(`No existe el producto ${PRODUCTO_A_MOSTRAR}`);
-      }
+      // Se vuelve a leer y a validar todo dentro de la transacción.
+      const { filas, plan, mostrarProducto, avisos } = await preparar(tx);
 
       for (const modelo of plan.borrarSinEstilo) {
         const sinEstilo = filas.find(
@@ -216,40 +313,47 @@ async function aplicar(prisma: PrismaClient): Promise<void> {
         });
       }
 
-      let productoMostrado = false;
-      if (producto.ocultoPorAdmin) {
-        await tx.product.update({
-          where: { id: PRODUCTO_A_MOSTRAR },
+      // Solo si 8365 se desglosó en esta misma transacción.
+      if (mostrarProducto.mostrar) {
+        const { count } = await tx.product.updateMany({
+          where: { id: PRODUCTO_A_MOSTRAR, ocultoPorAdmin: true },
           data: { ocultoPorAdmin: false },
         });
+        if (count !== 1) {
+          throw new Error(
+            `${PRODUCTO_A_MOSTRAR}: cambió durante el desglose (ya no está oculto)`,
+          );
+        }
         await tx.auditLog.create({
           data: {
             accion: 'EDITAR',
             entidad: 'producto',
             entidadId: PRODUCTO_A_MOSTRAR,
-            descripcion:
-              'Deja de estar oculto por el admin (oculto_por_admin = false) tras el desglose de stock por estilo del modelo "8365"; su disponibilidad la vuelve a manejar el stock.',
+            descripcion: `Deja de estar oculto por el admin (oculto_por_admin = false) tras el desglose de stock por estilo del modelo "${MODELO_DEL_PRODUCTO}"; su disponibilidad la vuelve a manejar el stock.`,
             userName: AUTOR,
           },
         });
-        productoMostrado = true;
       }
 
       return {
         filasCreadas: plan.crear.length,
         modelos: plan.borrarSinEstilo,
-        productoMostrado,
+        mostrarProducto,
+        avisos,
       };
     },
     { timeout: 30_000 },
   );
 
-  if (resumen.modelos.length === 0 && !resumen.productoMostrado) {
-    console.log('\nNada que aplicar: el desglose ya estaba hecho.');
+  console.log('\nResultado de la transacción:');
+  imprimirAvisos(resumen.avisos);
+  imprimirProducto(resumen.mostrarProducto);
+  if (resumen.modelos.length === 0 && !resumen.mostrarProducto.mostrar) {
+    console.log('Nada que aplicar: el desglose ya estaba hecho.');
     return;
   }
   console.log(
-    `\nAplicado: ${resumen.filasCreadas} fila(s) por estilo creadas, filas sin estilo borradas de ${resumen.modelos.length} modelo(s)${resumen.modelos.length ? ` (${resumen.modelos.join(', ')})` : ''}; producto ${PRODUCTO_A_MOSTRAR} ${resumen.productoMostrado ? 'visible de nuevo' : 'sin cambios'}.`,
+    `Aplicado: ${resumen.filasCreadas} fila(s) por estilo creadas, filas sin estilo borradas de ${resumen.modelos.length} modelo(s)${resumen.modelos.length ? ` (${resumen.modelos.join(', ')})` : ''}; producto ${PRODUCTO_A_MOSTRAR} ${resumen.mostrarProducto.mostrar ? 'visible de nuevo' : 'sin cambios'}.`,
   );
 }
 
@@ -264,12 +368,7 @@ async function main(): Promise<void> {
   const pool = new Pool({ connectionString: url });
   const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
   try {
-    const filas = await leerFilas(prisma);
-    const plan = planDesglose(filas, CONTEO);
-    if ('error' in plan) {
-      throw new Error(`Plan inválido, no se escribe nada: ${plan.error}`);
-    }
-    imprimirPlan(filas, plan, await leerProducto(prisma));
+    imprimirPlan(await preparar(prisma));
 
     if (modo === 'aplicar') {
       await aplicar(prisma);
@@ -285,6 +384,8 @@ async function main(): Promise<void> {
 }
 
 main().catch((e: unknown) => {
-  console.error(e instanceof Error ? e.message : e);
+  console.error(
+    `Abortado, no se escribió nada: ${e instanceof Error ? e.message : String(e)}`,
+  );
   process.exit(1);
 });
