@@ -10,6 +10,8 @@ export interface PriceableProduct {
   precio: number;
   cat: string;
   marca: string | null;
+  /** Estilo (variante) del producto; vacío si no tiene. */
+  estilo: string;
 }
 
 export interface RequestedItem {

@@ -15,6 +15,7 @@ export interface SalidaDePedido {
   lineas: {
     marca: string | null;
     modelo: string;
+    estilo: string | null;
     cantidad: number;
     precioUnitario: number;
     costoUnitario: number;
@@ -50,7 +51,7 @@ export class VentasDePedidoService {
         celular: salida.celular,
         marca: linea.marca,
         modelo: linea.modelo,
-        estilo: null,
+        estilo: linea.estilo,
         precioVenta: linea.precioUnitario,
         costoProducto: linea.costoUnitario,
         costoEnvio: 0,

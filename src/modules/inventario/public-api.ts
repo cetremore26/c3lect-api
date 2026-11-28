@@ -7,3 +7,4 @@ export {
   StockAgotado,
   StockRepuesto,
 } from './domain/inventario-events';
+export type { VarianteRef } from './domain/inventario-events';

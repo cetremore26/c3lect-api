@@ -57,7 +57,16 @@ export class InventarioService {
     const ventasPorModelo = contarVentasPorModelo(ventas);
     const modelosActivos = Object.keys(porModelo);
 
-    const filas: SeedRow[] = modelosActivos.map((modelo) => {
+    // El historial de compras no trae estilo: recalcular un modelo ya
+    // desglosado borraría el reparto, así que se deja intacto.
+    const desglosados = await this.inventarioRepository.modelosDesglosados();
+    const desglosadosMin = new Set(desglosados.map((m) => m.toLowerCase()));
+    const omitidos = desglosados;
+    const aRecalcular = modelosActivos.filter(
+      (m) => !desglosadosMin.has(m.toLowerCase()),
+    );
+
+    const filas: SeedRow[] = aRecalcular.map((modelo) => {
       const datos = porModelo[modelo];
       const vendidos = ventasPorModelo[modelo] ?? 0;
       return {
@@ -78,9 +87,18 @@ export class InventarioService {
           modelosActivos,
           filas,
         );
+        // Precios borra los precios de los modelos fuera de modelosActivos:
+        // los omitidos siguen ahí, pero sin filas (no se recalcula su costo).
+        const activosEvento = [
+          ...modelosActivos,
+          ...omitidos.filter(
+            (o) =>
+              !modelosActivos.some((m) => m.toLowerCase() === o.toLowerCase()),
+          ),
+        ];
         await this.events.publish(
           new InventarioRecalculado({
-            modelosActivos,
+            modelosActivos: activosEvento,
             filas: filas.map((f) => ({
               marca: f.marca,
               modelo: f.modelo,
@@ -101,6 +119,6 @@ export class InventarioService {
       userId,
     );
 
-    return { seeded: upsertados, modelos: modelosActivos };
+    return { seeded: upsertados, modelos: modelosActivos, omitidos };
   }
 }

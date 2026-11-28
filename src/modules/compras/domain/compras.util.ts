@@ -1,3 +1,8 @@
+import {
+  mismoEstilo,
+  normalizarEstilo,
+} from '../../../shared/domain/estilo.util';
+
 export function costoTotalCompra(
   cantidad: number,
   costoUnitario: number,
@@ -9,6 +14,7 @@ export interface CompraExistente {
   fecha: Date;
   marca: string | null;
   modelo: string;
+  estilo: string;
   cantidad: number;
   costoUnitario: number;
   categoria: string;
@@ -18,6 +24,9 @@ export interface CompraCambios {
   fecha?: string;
   marca?: string;
   modelo?: string;
+  estilo?: string;
+  /** Ver `CompraData.estiloExistente`: no se guarda en la compra. */
+  estiloExistente?: string;
   cantidad?: number;
   costoUnitario?: number;
   categoria?: string;
@@ -27,12 +36,13 @@ export interface CompraUpdatePlan {
   fecha: Date;
   marca: string | null;
   modelo: string;
+  estilo: string;
   cantidad: number;
   costoUnitario: number;
   costoTotal: number;
   categoria: string;
-  /** El modelo cambió — hay que mover el stock de un InventarioMaestro a otro. */
-  modeloCambio: boolean;
+  /** Cambió el modelo o el estilo — hay que mover el stock de una fila de inventario a otra. */
+  filaCambio: boolean;
   /** Cambió marca y/o modelo — hay que renombrar (o crear) el Product asociado. */
   identidadCambio: boolean;
   /** Si hay que tocar PrecioProducto: cambió el costo, o cambió a qué modelo pertenece. */
@@ -48,10 +58,14 @@ export function planCompraUpdate(
 ): CompraUpdatePlan {
   const marca = dto.marca ?? existing.marca;
   const modelo = dto.modelo ?? existing.modelo;
+  const estilo =
+    dto.estilo === undefined ? existing.estilo : normalizarEstilo(dto.estilo);
   const cantidad = dto.cantidad ?? existing.cantidad;
   const costoUnitario = dto.costoUnitario ?? existing.costoUnitario;
   const categoria = dto.categoria ?? existing.categoria;
   const modeloCambio = Boolean(dto.modelo && dto.modelo !== existing.modelo);
+  const filaCambio = modeloCambio || !mismoEstilo(estilo, existing.estilo);
+  // El estilo no cuenta: los productos no se renombran por estilo.
   const identidadCambio =
     modeloCambio || (dto.marca !== undefined && dto.marca !== existing.marca);
 
@@ -59,11 +73,12 @@ export function planCompraUpdate(
     fecha: dto.fecha ? new Date(dto.fecha) : existing.fecha,
     marca,
     modelo,
+    estilo,
     cantidad,
     costoUnitario,
     costoTotal: costoTotalCompra(cantidad, costoUnitario),
     categoria,
-    modeloCambio,
+    filaCambio,
     identidadCambio,
     actualizarPrecio: dto.costoUnitario !== undefined || identidadCambio,
   };

@@ -71,6 +71,95 @@ const productos: Fila[] = [
     estilo: 'N/A',
     imgs: ['d.webp'],
   },
+  // varias variantes de un mismo modelo: el stock se cruza por estilo
+  {
+    id: 'r-curren-gold',
+    nombre: 'Curren 8365',
+    marca: 'Curren',
+    cat: 'reloj',
+    precio: 200000,
+    estilo: 'Black Gold',
+    imgs: ['g.webp'],
+  },
+  {
+    id: 'r-curren-silver',
+    nombre: 'Curren 8365',
+    marca: 'Curren',
+    cat: 'reloj',
+    precio: 200000,
+    estilo: 'Black Silver',
+    imgs: ['h.webp'],
+  },
+  // inventario con estilo en otro casing
+  {
+    id: 'r-curren-mixto',
+    nombre: 'Curren 8400',
+    marca: 'Curren',
+    cat: 'reloj',
+    precio: 200000,
+    estilo: 'Black Silver',
+    imgs: ['i.webp'],
+  },
+  // solo hay fila sin estilo: el producto cae a ella
+  {
+    id: 'r-curren-sin-estilo',
+    nombre: 'Curren 8442',
+    marca: 'Curren',
+    cat: 'reloj',
+    precio: 200000,
+    estilo: 'Blue White',
+    imgs: ['j.webp'],
+  },
+  // fila del estilo (con espacios) y fila sin estilo: gana la del estilo
+  {
+    id: 'r-curren-azul',
+    nombre: 'Curren 8500',
+    marca: 'Curren',
+    cat: 'reloj',
+    precio: 200000,
+    estilo: 'Azul',
+    imgs: ['k.webp'],
+  },
+  {
+    id: 'r-curren-rojo',
+    nombre: 'Curren 8500',
+    marca: 'Curren',
+    cat: 'reloj',
+    precio: 200000,
+    estilo: 'Rojo',
+    imgs: ['l.webp'],
+  },
+  // modelo rastreado (8365 tiene filas por estilo) sin fila para este estilo:
+  // stock 0, no ilimitado (el backend lo trata como falta-estilo)
+  {
+    id: 'r-curren-sin-fila',
+    nombre: 'Curren 8365',
+    marca: 'Curren',
+    cat: 'reloj',
+    precio: 200000,
+    estilo: 'Rojo',
+    imgs: ['m.webp'],
+  },
+  // lo mismo por el nombre legado: solo hay una fila 'Casio Edifice' de otro estilo
+  {
+    id: 'r-casio-edifice',
+    nombre: 'Casio Edifice',
+    marca: 'Casio',
+    cat: 'reloj',
+    precio: 300000,
+    estilo: 'Rojo',
+    imgs: ['n.webp'],
+  },
+  // tabuladores y saltos de línea en los bordes del estilo, en ambos lados
+  {
+    id: 'r-curren-verde',
+    nombre: 'Curren 8600',
+    marca: 'Curren',
+    cat: 'reloj',
+    precio: 200000,
+    estilo: 'Verde\t',
+    imgs: ['o.webp'],
+  },
   // excluidos de la vista: sin precio, sin imágenes, sin estilo
   {
     id: 'x-sin-precio',
@@ -102,8 +191,16 @@ const productos: Fila[] = [
 ];
 
 const inventario = [
-  { modelo: 'submariner', stock: 4 }, // distinto casing: la búsqueda no distingue
-  { modelo: 'Casio G-Shock', stock: 0 },
+  { modelo: 'submariner', estilo: '', stock: 4 }, // distinto casing: la búsqueda no distingue
+  { modelo: 'Casio G-Shock', estilo: '', stock: 0 },
+  { modelo: '8365', estilo: 'Black Gold', stock: 0 },
+  { modelo: '8365', estilo: 'Black Silver', stock: 1 },
+  { modelo: '8400', estilo: 'black silver', stock: 1 },
+  { modelo: '8442', estilo: '', stock: 3 },
+  { modelo: '8500', estilo: ' Azul ', stock: 2 },
+  { modelo: '8500', estilo: '', stock: 7 },
+  { modelo: 'Casio Edifice', estilo: 'Negro', stock: 2 },
+  { modelo: '8600', estilo: '\nVerde\r', stock: 4 },
 ];
 
 const promociones: (PromocionLike & { id: string })[] = [
@@ -193,9 +290,9 @@ describeDb('catalogo_publico (paridad SQL ↔ TypeScript)', () => {
     }
     for (const i of inventario) {
       await db.query(
-        `INSERT INTO inventario_maestro (id, modelo, stock, updated_at)
-         VALUES (gen_random_uuid(), $1, $2, now())`,
-        [i.modelo, i.stock],
+        `INSERT INTO inventario_maestro (id, modelo, estilo, stock, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, now())`,
+        [i.modelo, i.estilo, i.stock],
       );
     }
     for (const pr of promociones) {
@@ -234,7 +331,21 @@ describeDb('catalogo_publico (paridad SQL ↔ TypeScript)', () => {
 
   it('solo publica productos completos (precio, estilo e imágenes)', () => {
     expect(Object.keys(filas).sort()).toEqual(
-      ['a-organizador', 'p-yara', 'r-casio-gshock', 'r-rolex-sub'].sort(),
+      [
+        'a-organizador',
+        'p-yara',
+        'r-casio-gshock',
+        'r-rolex-sub',
+        'r-curren-gold',
+        'r-curren-silver',
+        'r-curren-mixto',
+        'r-curren-sin-estilo',
+        'r-curren-azul',
+        'r-curren-rojo',
+        'r-curren-sin-fila',
+        'r-casio-edifice',
+        'r-curren-verde',
+      ].sort(),
     );
   });
 
@@ -251,6 +362,33 @@ describeDb('catalogo_publico (paridad SQL ↔ TypeScript)', () => {
     expect(deriveMarcaModeloFromProduct(productos[0]).modelo).toBe(
       'Submariner',
     );
+  });
+
+  it('stock por variante: cada estilo ve su propia fila', () => {
+    expect(filas['r-curren-gold'].stock).toBe(0);
+    expect(filas['r-curren-silver'].stock).toBe(1);
+  });
+
+  it('estilo sin distinguir mayúsculas', () => {
+    expect(filas['r-curren-mixto'].stock).toBe(1);
+  });
+
+  it('cae a la fila sin estilo cuando no hay una del estilo', () => {
+    expect(filas['r-curren-sin-estilo'].stock).toBe(3);
+  });
+
+  it('prefiere la fila del estilo sobre la fila sin estilo', () => {
+    expect(filas['r-curren-azul'].stock).toBe(2);
+    expect(filas['r-curren-rojo'].stock).toBe(7);
+  });
+
+  it('modelo rastreado sin fila para el estilo: stock 0, no null', () => {
+    expect(filas['r-curren-sin-fila'].stock).toBe(0);
+    expect(filas['r-casio-edifice'].stock).toBe(0);
+  });
+
+  it('recorta tabuladores y saltos de línea del estilo en ambos lados', () => {
+    expect(filas['r-curren-verde'].stock).toBe(4);
   });
 
   it.each(productos.slice(0, 4).map((p) => [p.id, p] as const))(

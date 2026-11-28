@@ -28,6 +28,7 @@ describe('VentasDePedidoService', () => {
         {
           marca: 'Rolex',
           modelo: 'Submariner',
+          estilo: null,
           cantidad: 1,
           precioUnitario: 1000,
           costoUnitario: 600,
@@ -50,6 +51,7 @@ describe('VentasDePedidoService', () => {
         {
           marca: 'Rolex',
           modelo: 'Submariner',
+          estilo: 'Black Gold',
           cantidad: 2,
           precioUnitario: 1000,
           costoUnitario: 600,
@@ -66,6 +68,7 @@ describe('VentasDePedidoService', () => {
         celular: '3000000000',
         marca: 'Rolex',
         modelo: 'Submariner',
+        estilo: 'Black Gold',
         precioVenta: 1000,
         costoProducto: 600,
         abono: 1000,
@@ -80,14 +83,21 @@ describe('VentasDePedidoService', () => {
   it('anular borra las ventas del pedido y publica lo despachado agrupado', async () => {
     const { service, repo, events } = makeService();
     repo.findByOrderId.mockResolvedValue([
-      { marca: 'Rolex', modelo: 'Submariner' },
-      { marca: 'Rolex', modelo: 'Submariner' },
+      { marca: 'Rolex', modelo: 'Submariner', estilo: 'Black Gold' },
+      { marca: 'Rolex', modelo: 'Submariner', estilo: 'black gold' },
     ]);
     await service.anular('order-1');
     expect(repo.removeByOrderId).toHaveBeenCalledWith('order-1');
     expect(events.of(VentasDePedidoAnuladas)[0].anulacion).toEqual({
       orderId: 'order-1',
-      lineas: [{ marca: 'Rolex', modelo: 'Submariner', cantidad: 2 }],
+      lineas: [
+        {
+          marca: 'Rolex',
+          modelo: 'Submariner',
+          estilo: 'Black Gold',
+          cantidad: 2,
+        },
+      ],
     });
   });
 
