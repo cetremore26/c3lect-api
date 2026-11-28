@@ -883,3 +883,60 @@ describe('MovimientosService estilo nuevo en un modelo con fila sin estilo', () 
     ]);
   });
 });
+
+describe('MovimientosService ingreso sin estilo (regla 3)', () => {
+  const mensaje = 'Indica el estilo de Curren 8365.';
+
+  it('compra sin estilo de un modelo desglosado lanza "Indica el estilo de Curren 8365." y no ingresa nada', async () => {
+    const { service, repo, filas, events } = makeServiceEnMemoria([
+      fila('Black Gold', 1),
+      fila('Black Silver', 1),
+    ]);
+
+    await expect(service.ingresoPorCompra(compraCurren('', 2))).rejects.toThrow(
+      new BusinessRuleViolation(mensaje),
+    );
+    expect(repo.registrarIngreso).not.toHaveBeenCalled();
+    expect(filas.map((f) => [f.estilo, f.stock])).toEqual([
+      ['Black Gold', 1],
+      ['Black Silver', 1],
+    ]);
+    expect(events.publish).not.toHaveBeenCalled();
+  });
+
+  it('corrección que quita el estilo en un modelo desglosado lanza y no mueve stock', async () => {
+    const { service, repo, filas } = makeServiceEnMemoria([
+      fila('Black Gold', 2),
+      fila('Black Silver', 1),
+    ]);
+
+    await expect(
+      service.correccionDeCompra({
+        anterior: { ...curren, estilo: 'Black Gold', cantidad: 2 },
+        nueva: compraCurren('', 2),
+        filaCambio: true,
+        identidadCambio: false,
+      }),
+    ).rejects.toThrow(new BusinessRuleViolation(mensaje));
+    expect(repo.registrarIngreso).not.toHaveBeenCalled();
+    expect(repo.ajustarStockPorModelo).not.toHaveBeenCalled();
+    expect(filas.map((f) => [f.estilo, f.stock])).toEqual([
+      ['Black Gold', 2],
+      ['Black Silver', 1],
+    ]);
+  });
+
+  it('compra sin estilo de un modelo con fila sin estilo sigue sumando a esa fila', async () => {
+    const { service, filas } = makeServiceEnMemoria([
+      fila('', 3),
+      fila('Black Gold', 1),
+    ]);
+
+    await service.ingresoPorCompra(compraCurren('', 2));
+
+    expect(filas.map((f) => [f.estilo, f.stock])).toEqual([
+      ['', 5],
+      ['Black Gold', 1],
+    ]);
+  });
+});

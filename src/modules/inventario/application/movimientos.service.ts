@@ -159,6 +159,8 @@ export class MovimientosService {
     identidadCambio: boolean;
   }): Promise<void> {
     if (c.filaCambio) {
+      // Antes de mover stock de la fila anterior.
+      await this.exigirEstiloSiDesglosado(c.nueva);
       const anterior = await this.inventario.ajustarStockPorModelo(
         c.anterior.modelo,
         normalizarEstilo(c.anterior.estilo),
@@ -234,13 +236,35 @@ export class MovimientosService {
   /**
    * Suma la compra a su fila. Un modelo nunca queda con la fila sin estilo y
    * filas con estilo a la vez: si la compra trae un estilo y el modelo tiene
-   * fila `''`, esa fila se resuelve primero (ver `repartirSinEstilo`).
+   * fila `''`, esa fila se resuelve primero (ver `repartirSinEstilo`). Y al
+   * revés: sin estilo en un modelo desglosado se rechaza, para no recrear la
+   * fila `''`.
    */
   private async ingresar(data: IngresoData): Promise<void> {
     if (normalizarEstilo(data.estilo) !== '') {
       await this.repartirSinEstilo(data);
+    } else {
+      await this.exigirEstiloSiDesglosado(data);
     }
     await this.inventario.registrarIngreso(data);
+  }
+
+  /**
+   * Un modelo con filas solo con estilo (sin fila `''`) exige estilo al
+   * ingresar (regla 3 de `elegirFila`). Modelos con fila `''` o no rastreados
+   * pasan sin cambio.
+   */
+  private async exigirEstiloSiDesglosado(data: IngresoData): Promise<void> {
+    if (normalizarEstilo(data.estilo) !== '') return;
+    const filas = await this.inventario.filasDelModelo(
+      data.modelo,
+      data.modelo,
+    );
+    if (elegirFila(filas, null).tipo === 'falta-estilo') {
+      throw new BusinessRuleViolation(
+        `Indica el estilo de ${combineMarcaModelo(data.marca, data.modelo)}.`,
+      );
+    }
   }
 
   /**
