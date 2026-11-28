@@ -29,6 +29,12 @@ export interface IngresoData {
   cantidad: number;
   costoUnitario: number;
   categoria: string;
+  /**
+   * Estilo de las unidades que el modelo ya tenía sin estilo. Se pide cuando
+   * la compra agrega un estilo a un modelo que solo tenía la fila `''` con
+   * stock: esa fila pasa a ser la de este estilo.
+   */
+  estiloExistente?: string;
 }
 
 export interface InventarioRepositoryPort {
@@ -70,13 +76,14 @@ export interface InventarioRepositoryPort {
 
   /**
    * Suma (o resta, con delta negativo) stock a la fila (modelo exacto, estilo
-   * normalizado); no-op si no existe.
+   * normalizado). Devuelve la fila ya ajustada, o null (sin tocar nada) si no
+   * existe.
    */
   ajustarStockPorModelo(
     modelo: string,
     estilo: string,
     delta: number,
-  ): Promise<void>;
+  ): Promise<InventarioItem | null>;
 
   /**
    * Suma `cantidad` a la fila (modelo, estilo) — el estilo se compara
@@ -85,7 +92,10 @@ export interface InventarioRepositoryPort {
    */
   registrarIngreso(data: IngresoData): Promise<void>;
 
-  /** Corrige datos de la fila (modelo, estilo normalizado) existente (sin crearla). */
+  /**
+   * Corrige datos de la fila (modelo, estilo normalizado) existente (sin
+   * crearla). Devuelve la fila corregida, o null si no existe.
+   */
   corregirPorModelo(
     modelo: string,
     estilo: string,
@@ -95,7 +105,12 @@ export interface InventarioRepositoryPort {
       costoUnitario: number;
       categoria: string;
     },
-  ): Promise<void>;
+  ): Promise<InventarioItem | null>;
+
+  /** Cambia el estilo de una fila (se guarda tal como llega). */
+  asignarEstilo(id: string, estilo: string): Promise<void>;
+
+  borrar(id: string): Promise<void>;
 
   /**
    * Modelos (nombre tal como está guardado) con alguna fila con estilo: su

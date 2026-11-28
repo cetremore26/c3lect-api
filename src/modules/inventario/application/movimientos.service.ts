@@ -144,7 +144,7 @@ export class MovimientosService {
   }
 
   async ingresoPorCompra(compra: IngresoData): Promise<void> {
-    await this.inventario.registrarIngreso(compra);
+    await this.ingresar(compra);
     await this.publicarIngreso(compra, null);
   }
 
@@ -159,19 +159,33 @@ export class MovimientosService {
     identidadCambio: boolean;
   }): Promise<void> {
     if (c.filaCambio) {
-      await this.inventario.ajustarStockPorModelo(
+      const anterior = await this.inventario.ajustarStockPorModelo(
         c.anterior.modelo,
         normalizarEstilo(c.anterior.estilo),
         -c.anterior.cantidad,
       );
-      await this.inventario.registrarIngreso(c.nueva);
+      if (anterior) {
+        if (!c.identidadCambio)
+          await this.avisarSiAgotada(anterior, c.anterior);
+      } else {
+        await this.rechazarSiAnteriorAlDesglose(c.anterior.modelo);
+      }
+      await this.ingresar(c.nueva);
     } else {
-      await this.inventario.corregirPorModelo(c.nueva.modelo, c.nueva.estilo, {
-        marca: c.nueva.marca,
-        deltaStock: c.nueva.cantidad - c.anterior.cantidad,
-        costoUnitario: c.nueva.costoUnitario,
-        categoria: c.nueva.categoria,
-      });
+      const deltaStock = c.nueva.cantidad - c.anterior.cantidad;
+      const fila = await this.inventario.corregirPorModelo(
+        c.nueva.modelo,
+        c.nueva.estilo,
+        {
+          marca: c.nueva.marca,
+          deltaStock,
+          costoUnitario: c.nueva.costoUnitario,
+          categoria: c.nueva.categoria,
+        },
+      );
+      if (fila && deltaStock < 0 && !c.identidadCambio) {
+        await this.avisarSiAgotada(fila, c.nueva);
+      }
     }
 
     await this.publicarIngreso(
@@ -179,6 +193,99 @@ export class MovimientosService {
       c.identidadCambio
         ? { marca: c.anterior.marca, modelo: c.anterior.modelo }
         : null,
+    );
+  }
+
+  /**
+   * La fila de la compra ya no existe pero el modelo sí tiene filas: es una
+   * compra sin estilo de un modelo que después se desglosó. Su stock ya se
+   * repartió entre los estilos, así que moverla sumaría unidades que no
+   * existen en la fila nueva.
+   */
+  private async rechazarSiAnteriorAlDesglose(modelo: string): Promise<void> {
+    const filas = await this.inventario.filasDelModelo(modelo, modelo);
+    if (filas.length > 0) {
+      throw new BusinessRuleViolation(
+        'Esta compra es anterior al desglose por estilo; su stock ya está repartido: no se puede cambiar su estilo ni su modelo.',
+      );
+    }
+  }
+
+  /**
+   * Una corrección que deja la fila en 0 agota su variante, igual que una
+   * venta. No aplica si cambió marca o modelo: el catálogo renombra esos
+   * productos a la identidad nueva y su disponibilidad la decide ese ingreso.
+   */
+  private async avisarSiAgotada(
+    fila: InventarioItem,
+    ref: ModeloRef,
+  ): Promise<void> {
+    if (fila.stock > 0) return;
+    await this.events.publish(
+      new StockAgotado({
+        marca: ref.marca,
+        modelo: ref.modelo,
+        estilo: estiloDeFila(fila),
+        nombreProducto: null,
+      }),
+    );
+  }
+
+  /**
+   * Suma la compra a su fila. Un modelo nunca queda con la fila sin estilo y
+   * filas con estilo a la vez: si la compra trae un estilo y el modelo tiene
+   * fila `''`, esa fila se resuelve primero (ver `repartirSinEstilo`).
+   */
+  private async ingresar(data: IngresoData): Promise<void> {
+    if (normalizarEstilo(data.estilo) !== '') {
+      await this.repartirSinEstilo(data);
+    }
+    await this.inventario.registrarIngreso(data);
+  }
+
+  /**
+   * Sin stock, la fila sin estilo se borra. Con stock, el admin debe decir de
+   * qué estilo son esas unidades (`estiloExistente`) y la fila pasa a ser la
+   * de ese estilo; su variante vuelve a quedar disponible.
+   */
+  private async repartirSinEstilo(data: IngresoData): Promise<void> {
+    const sinEstilo = await this.inventario.findByModeloEstilo(data.modelo, '');
+    if (!sinEstilo) return;
+    if (sinEstilo.stock <= 0) {
+      await this.inventario.borrar(sinEstilo.id);
+      return;
+    }
+
+    const existente = normalizarEstilo(data.estiloExistente);
+    if (!existente) {
+      const n = sinEstilo.stock;
+      throw new BusinessRuleViolation(
+        `${combineMarcaModelo(data.marca, data.modelo)} tiene ${n} ${n === 1 ? 'unidad' : 'unidades'} sin estilo: indica de qué estilo son antes de registrar un estilo nuevo.`,
+      );
+    }
+
+    // Si ya hubiera una fila de ese estilo (datos de antes de esta regla),
+    // se le suman las unidades en vez de chocar con el índice único.
+    const destino = await this.inventario.findByModeloEstilo(
+      data.modelo,
+      existente,
+    );
+    let estilo = existente;
+    if (destino) {
+      await this.inventario.incrementar(destino.id, sinEstilo.stock);
+      await this.inventario.borrar(sinEstilo.id);
+      estilo = normalizarEstilo(destino.estilo);
+    } else {
+      await this.inventario.asignarEstilo(sinEstilo.id, existente);
+    }
+
+    await this.events.publish(
+      new StockRepuesto({
+        marca: data.marca,
+        modelo: data.modelo,
+        estilo,
+        nombreProducto: null,
+      }),
     );
   }
 
@@ -197,8 +304,12 @@ export class MovimientosService {
     );
     const elegida = elegirFila(filas, ref.estilo);
     if (elegida.tipo === 'falta-estilo') {
+      const nombre = combineMarcaModelo(ref.marca, ref.modelo);
+      const estilo = normalizarEstilo(ref.estilo);
       throw new BusinessRuleViolation(
-        `Indica el estilo de ${combineMarcaModelo(ref.marca, ref.modelo)}.`,
+        estilo
+          ? `No hay stock registrado del estilo ${estilo} de ${nombre}.`
+          : `Indica el estilo de ${nombre}.`,
       );
     }
     return elegida.tipo === 'fila' ? elegida.item : null;

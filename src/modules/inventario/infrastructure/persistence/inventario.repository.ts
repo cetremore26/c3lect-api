@@ -76,10 +76,10 @@ export class InventarioRepository implements InventarioRepositoryPort {
     modelo: string,
     estilo: string,
     delta: number,
-  ): Promise<void> {
+  ): Promise<InventarioItem | null> {
     const fila = await this.findByModeloEstilo(modelo, estilo);
-    if (!fila) return;
-    await this.db.client.inventarioMaestro.update({
+    if (!fila) return null;
+    return this.db.client.inventarioMaestro.update({
       where: { id: fila.id },
       data: { stock: { increment: delta } },
     });
@@ -118,10 +118,10 @@ export class InventarioRepository implements InventarioRepositoryPort {
       costoUnitario: number;
       categoria: string;
     },
-  ): Promise<void> {
+  ): Promise<InventarioItem | null> {
     const fila = await this.findByModeloEstilo(modelo, estilo);
-    if (!fila) return;
-    await this.db.client.inventarioMaestro.update({
+    if (!fila) return null;
+    return this.db.client.inventarioMaestro.update({
       where: { id: fila.id },
       data: {
         marca: data.marca,
@@ -132,6 +132,17 @@ export class InventarioRepository implements InventarioRepositoryPort {
         categoria: data.categoria,
       },
     });
+  }
+
+  async asignarEstilo(id: string, estilo: string): Promise<void> {
+    await this.db.client.inventarioMaestro.update({
+      where: { id },
+      data: { estilo },
+    });
+  }
+
+  async borrar(id: string): Promise<void> {
+    await this.db.client.inventarioMaestro.delete({ where: { id } });
   }
 
   async modelosDesglosados(): Promise<string[]> {

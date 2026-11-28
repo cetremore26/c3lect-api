@@ -126,4 +126,27 @@ describeDb('InventarioRepository (integración)', () => {
       expect(await repo.modelosDesglosados()).toContain(desglosado);
     });
   });
+
+  it('asignarEstilo convierte la fila sin estilo en la de un estilo y borrar quita una fila', async () => {
+    const modelo = `INT-${randomUUID().slice(0, 8)}`;
+    await enTransaccionRevertida(async () => {
+      await repo.registrarIngreso(ingreso(modelo, '', 3));
+      await repo.registrarIngreso(ingreso(modelo, 'Gris', 0));
+      const sinEstilo = await repo.findByModeloEstilo(modelo, '');
+      const gris = await repo.findByModeloEstilo(modelo, 'Gris');
+
+      await repo.asignarEstilo(sinEstilo!.id, 'Café');
+      await repo.borrar(gris!.id);
+      const ajustada = await repo.ajustarStockPorModelo(modelo, 'café', -1);
+
+      const filas = await host.client.inventarioMaestro.findMany({
+        where: { modelo },
+      });
+      expect(filas.map((f) => [f.estilo, f.stock])).toEqual([['Café', 2]]);
+      expect(ajustada).toMatchObject({ estilo: 'Café', stock: 2 });
+      await expect(
+        repo.ajustarStockPorModelo(modelo, '', 1),
+      ).resolves.toBeNull();
+    });
+  });
 });

@@ -78,6 +78,10 @@ function makeRepo(iniciales: Partial<FilaDb>[]) {
         return Promise.resolve(f);
       },
     ),
+    delete: jest.fn(({ where }: { where: { id: string } }) => {
+      const i = filas.findIndex((x) => x.id === where.id);
+      return Promise.resolve(filas.splice(i, 1)[0]);
+    }),
   };
 
   const repo = new InventarioRepository({
@@ -149,10 +153,43 @@ describe('InventarioRepository por estilo', () => {
       { estilo: 'Black Silver', stock: 3 },
     ]);
 
-    await repo.ajustarStockPorModelo('8365', 'black gold', -2);
-    await repo.ajustarStockPorModelo('8365', 'Rojo', -2);
+    const ajustada = await repo.ajustarStockPorModelo('8365', 'black gold', -2);
+    const inexistente = await repo.ajustarStockPorModelo('8365', 'Rojo', -2);
 
     expect(filas.map((f) => f.stock)).toEqual([1, 3]);
+    expect(ajustada).toMatchObject({ estilo: 'Black Gold', stock: 1 });
+    expect(inexistente).toBeNull();
+  });
+
+  it('corregirPorModelo devuelve la fila corregida, o null si no existe', async () => {
+    const { repo } = makeRepo([{ estilo: 'Black Gold', stock: 3 }]);
+    const datos = {
+      marca: 'Curren',
+      deltaStock: -3,
+      costoUnitario: 100,
+      categoria: 'Reloj',
+    };
+
+    await expect(
+      repo.corregirPorModelo('8365', 'Black Gold', datos),
+    ).resolves.toMatchObject({ stock: 0 });
+    await expect(
+      repo.corregirPorModelo('8365', 'Rojo', datos),
+    ).resolves.toBeNull();
+  });
+
+  it('asignarEstilo cambia el estilo de la fila y borrar la elimina', async () => {
+    const { repo, filas } = makeRepo([
+      { estilo: '', stock: 3 },
+      { estilo: 'Black Gold', stock: 0 },
+    ]);
+
+    await repo.asignarEstilo(filas[0].id, 'Black Silver');
+    await repo.borrar(filas[1].id);
+
+    expect(filas.map((f) => [f.estilo, f.stock])).toEqual([
+      ['Black Silver', 3],
+    ]);
   });
 
   it('corregirPorModelo corrige solo la fila del estilo', async () => {

@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
+import { mismoEstilo } from '../../../shared/domain/estilo.util';
 import { fakeEventBus } from '../../../shared/testing/fakes';
 import {
   MercanciaIngresada,
@@ -8,6 +9,7 @@ import {
   StockRepuesto,
 } from '../domain/inventario-events';
 import { MovimientosService } from './movimientos.service';
+import type { IngresoData } from './ports/inventario-repository.port';
 
 // Reemplaza a los specs que mockeaban el TransactionClient en los
 // repositorios de orders, ventas y compras: las reglas de stock ahora viven
@@ -37,6 +39,8 @@ function makeService(item: Fila | null = submariner) {
     ajustarStockPorModelo: jest.fn(),
     registrarIngreso: jest.fn(),
     corregirPorModelo: jest.fn(),
+    asignarEstilo: jest.fn(),
+    borrar: jest.fn(),
     applySeed: jest.fn(),
     modelosDesglosados: jest.fn(),
   };
@@ -306,7 +310,8 @@ describe('MovimientosService compras', () => {
   });
 
   it('cambiar el modelo descuenta del viejo, suma al nuevo y avisa el renombre', async () => {
-    const { service, repo, events } = makeService();
+    const viejo = { ...submariner, stock: 5 };
+    const { service, repo, events, filas } = makeServiceEnMemoria([viejo]);
 
     await service.correccionDeCompra({
       anterior: {
@@ -328,10 +333,37 @@ describe('MovimientosService compras', () => {
     expect(repo.registrarIngreso).toHaveBeenCalledWith(
       expect.objectContaining({ modelo: 'Daytona', cantidad: 2 }),
     );
+    expect(filas.map((f) => [f.modelo, f.stock])).toEqual([
+      ['Submariner', 0],
+      ['Daytona', 2],
+    ]);
     expect(events.of(MercanciaIngresada)[0].ingreso.renombradoDesde).toEqual({
       marca: 'Rolex',
       modelo: 'Submariner',
     });
+    // Los productos del modelo viejo se renombran al nuevo, que sí tiene
+    // stock: agotarlos los dejaría deshabilitados con el nombre nuevo.
+    expect(events.of(StockAgotado)).toHaveLength(0);
+  });
+
+  it('cambiar el modelo de un modelo que ya no está en inventario solo ingresa en el nuevo', async () => {
+    const { service, filas } = makeServiceEnMemoria([]);
+
+    await service.correccionDeCompra({
+      anterior: {
+        marca: 'Rolex',
+        modelo: 'Submariner',
+        estilo: '',
+        cantidad: 5,
+      },
+      nueva: { ...compra, modelo: 'Daytona', cantidad: 2 },
+      filaCambio: true,
+      identidadCambio: true,
+    });
+
+    expect(filas.map((f) => [f.modelo, f.estilo, f.stock])).toEqual([
+      ['Daytona', '', 2],
+    ]);
   });
 });
 
@@ -484,7 +516,10 @@ describe('MovimientosService por estilo', () => {
   });
 
   it('corrección de compra con cambio de estilo saca de la fila anterior e ingresa en la nueva', async () => {
-    const { service, repo, events } = makeService(fila('Black Silver', 2));
+    const { service, repo, events, filas } = makeServiceEnMemoria([
+      fila('Black Gold', 3),
+      fila('Black Silver', 0),
+    ]);
     const nueva = {
       ...curren,
       estilo: 'Black Silver',
@@ -507,10 +542,10 @@ describe('MovimientosService por estilo', () => {
     );
     expect(repo.registrarIngreso).toHaveBeenCalledWith(nueva);
     expect(repo.corregirPorModelo).not.toHaveBeenCalled();
-    expect(repo.findByModeloEstilo).toHaveBeenCalledWith(
-      '8365',
-      'Black Silver',
-    );
+    expect(filas.map((f) => [f.estilo, f.stock])).toEqual([
+      ['Black Gold', 1],
+      ['Black Silver', 2],
+    ]);
     expect(events.of(MercanciaIngresada)[0].ingreso).toEqual({
       ...curren,
       estilo: 'Black Silver',
@@ -518,5 +553,333 @@ describe('MovimientosService por estilo', () => {
       stock: 2,
       renombradoDesde: null,
     });
+    expect(events.of(StockAgotado)).toHaveLength(0);
+  });
+
+  it('venta con un estilo que no tiene fila en un modelo desglosado explica que no hay stock de ese estilo', async () => {
+    const { service, repo } = makeServiceConFilas([
+      fila('Black Gold', 1),
+      fila('Black Silver', 1),
+    ]);
+
+    await expect(
+      service.salidaPorVentaManual({ ...curren, estilo: ' Rojo ' }),
+    ).rejects.toThrow(
+      new BusinessRuleViolation(
+        'No hay stock registrado del estilo Rojo de Curren 8365.',
+      ),
+    );
+    expect(repo.descontar).not.toHaveBeenCalled();
+  });
+});
+
+// Repositorio en memoria con las mismas reglas que el de Prisma: el modelo se
+// compara exacto (filasDelModelo, sin distinguir mayúsculas) y el estilo
+// normalizado.
+function makeServiceEnMemoria(filas: Fila[]) {
+  const ctx = makeService();
+  const { repo } = ctx;
+  let seq = 0;
+  const delEstilo = (modelo: string, estilo: string) =>
+    filas.find((f) => f.modelo === modelo && mismoEstilo(f.estilo, estilo)) ??
+    null;
+  const porId = (id: string) => filas.find((f) => f.id === id)!;
+
+  repo.findByModeloEstilo.mockImplementation((m: string, e: string) =>
+    Promise.resolve(delEstilo(m, e)),
+  );
+  repo.filasDelModelo.mockImplementation((m: string) =>
+    Promise.resolve(
+      filas.filter((f) => f.modelo.toLowerCase() === m.toLowerCase()),
+    ),
+  );
+  repo.incrementar.mockImplementation((id: string, cantidad: number) => {
+    const f = porId(id);
+    f.stock += cantidad;
+    return Promise.resolve(f.stock);
+  });
+  repo.ajustarStockPorModelo.mockImplementation(
+    (m: string, e: string, delta: number) => {
+      const f = delEstilo(m, e);
+      if (f) f.stock += delta;
+      return Promise.resolve(f);
+    },
+  );
+  repo.corregirPorModelo.mockImplementation(
+    (
+      m: string,
+      e: string,
+      d: { deltaStock: number; costoUnitario: number },
+    ) => {
+      const f = delEstilo(m, e);
+      if (f) {
+        f.stock += d.deltaStock;
+        f.costoUnitario = d.costoUnitario;
+      }
+      return Promise.resolve(f);
+    },
+  );
+  repo.registrarIngreso.mockImplementation((d: IngresoData) => {
+    const f = delEstilo(d.modelo, d.estilo);
+    if (f) f.stock += d.cantidad;
+    else
+      filas.push({
+        ...submariner,
+        id: `inv-nueva-${++seq}`,
+        marca: d.marca ?? '',
+        modelo: d.modelo,
+        estilo: d.estilo.trim(),
+        stock: d.cantidad,
+      });
+    return Promise.resolve();
+  });
+  repo.asignarEstilo.mockImplementation((id: string, estilo: string) => {
+    porId(id).estilo = estilo;
+    return Promise.resolve();
+  });
+  repo.borrar.mockImplementation((id: string) => {
+    filas.splice(filas.indexOf(porId(id)), 1);
+    return Promise.resolve();
+  });
+  return { ...ctx, filas };
+}
+
+const compraCurren = (estilo: string, cantidad: number) => ({
+  ...curren,
+  estilo,
+  cantidad,
+  costoUnitario: 90000,
+  categoria: 'Reloj',
+});
+
+describe('MovimientosService corrección de una compra anterior al desglose', () => {
+  const mensaje =
+    'Esta compra es anterior al desglose por estilo; su stock ya está repartido: no se puede cambiar su estilo ni su modelo.';
+
+  it('cambiar el estilo de una compra sin estilo en un modelo desglosado se rechaza sin mover stock', async () => {
+    const { service, repo, filas } = makeServiceEnMemoria([
+      fila('Black Gold', 0),
+      fila('Black Silver', 1),
+    ]);
+
+    await expect(
+      service.correccionDeCompra({
+        anterior: { ...curren, estilo: '', cantidad: 2 },
+        nueva: compraCurren('Black Gold', 2),
+        filaCambio: true,
+        identidadCambio: false,
+      }),
+    ).rejects.toThrow(new BusinessRuleViolation(mensaje));
+    expect(repo.registrarIngreso).not.toHaveBeenCalled();
+    expect(filas.map((f) => [f.estilo, f.stock])).toEqual([
+      ['Black Gold', 0],
+      ['Black Silver', 1],
+    ]);
+  });
+
+  it('cambiar el modelo de una compra sin estilo de un modelo desglosado también se rechaza', async () => {
+    const { service, repo, filas } = makeServiceEnMemoria([
+      fila('Black Gold', 0),
+      fila('Black Silver', 1),
+    ]);
+
+    await expect(
+      service.correccionDeCompra({
+        anterior: { ...curren, estilo: '', cantidad: 2 },
+        nueva: { ...compraCurren('', 2), modelo: '8366' },
+        filaCambio: true,
+        identidadCambio: true,
+      }),
+    ).rejects.toThrow(new BusinessRuleViolation(mensaje));
+    expect(repo.registrarIngreso).not.toHaveBeenCalled();
+    expect(filas).toHaveLength(2);
+  });
+
+  it('corregir fecha, costo o cantidad sobre la misma fila sigue igual', async () => {
+    const { service, repo } = makeServiceEnMemoria([
+      fila('Black Gold', 0),
+      fila('Black Silver', 1),
+    ]);
+
+    await expect(
+      service.correccionDeCompra({
+        anterior: { ...curren, estilo: '', cantidad: 2 },
+        nueva: compraCurren('', 3),
+        filaCambio: false,
+        identidadCambio: false,
+      }),
+    ).resolves.toBeUndefined();
+    expect(repo.corregirPorModelo).toHaveBeenCalledWith('8365', '', {
+      marca: 'Curren',
+      deltaStock: 1,
+      costoUnitario: 90000,
+      categoria: 'Reloj',
+    });
+  });
+});
+
+describe('MovimientosService corrección que deja la fila en 0', () => {
+  it('con cambio de estilo, la fila anterior en 0 publica StockAgotado con su estilo', async () => {
+    const { service, events } = makeServiceEnMemoria([
+      fila('Black Gold', 2),
+      fila('Black Silver', 0),
+    ]);
+
+    await service.correccionDeCompra({
+      anterior: { ...curren, estilo: 'Black Gold', cantidad: 2 },
+      nueva: compraCurren('Black Silver', 2),
+      filaCambio: true,
+      identidadCambio: false,
+    });
+
+    expect(events.of(StockAgotado).map((e) => e.ref)).toEqual([
+      { ...curren, estilo: 'Black Gold', nombreProducto: null },
+    ]);
+  });
+
+  it('sobre la misma fila, bajar la cantidad hasta 0 publica StockAgotado', async () => {
+    const { service, events } = makeServiceEnMemoria([fila('Black Gold', 2)]);
+
+    await service.correccionDeCompra({
+      anterior: { ...curren, estilo: 'Black Gold', cantidad: 3 },
+      nueva: compraCurren('Black Gold', 1),
+      filaCambio: false,
+      identidadCambio: false,
+    });
+
+    expect(events.of(StockAgotado).map((e) => e.ref)).toEqual([
+      { ...curren, estilo: 'Black Gold', nombreProducto: null },
+    ]);
+  });
+
+  it('si la fila conserva stock, no publica StockAgotado', async () => {
+    const { service, events } = makeServiceEnMemoria([fila('Black Gold', 5)]);
+
+    await service.correccionDeCompra({
+      anterior: { ...curren, estilo: 'Black Gold', cantidad: 3 },
+      nueva: compraCurren('Black Gold', 1),
+      filaCambio: false,
+      identidadCambio: false,
+    });
+
+    expect(events.of(StockAgotado)).toHaveLength(0);
+  });
+});
+
+describe('MovimientosService estilo nuevo en un modelo con fila sin estilo', () => {
+  it('con unidades sin estilo y sin estiloExistente, rechaza y no toca stock', async () => {
+    const { service, filas, events } = makeServiceEnMemoria([fila('', 3)]);
+
+    await expect(
+      service.ingresoPorCompra(compraCurren('Black Gold', 1)),
+    ).rejects.toThrow(
+      new BusinessRuleViolation(
+        'Curren 8365 tiene 3 unidades sin estilo: indica de qué estilo son antes de registrar un estilo nuevo.',
+      ),
+    );
+    expect(filas.map((f) => [f.estilo, f.stock])).toEqual([['', 3]]);
+    expect(events.publish).not.toHaveBeenCalled();
+  });
+
+  it('con estiloExistente distinto, renombra la fila sin estilo, crea la del estilo nuevo y repone el existente', async () => {
+    const { service, filas, events } = makeServiceEnMemoria([fila('', 3)]);
+
+    await service.ingresoPorCompra({
+      ...compraCurren('Black Gold', 1),
+      estiloExistente: ' Black Silver ',
+    });
+
+    expect(filas.map((f) => [f.estilo, f.stock])).toEqual([
+      ['Black Silver', 3],
+      ['Black Gold', 1],
+    ]);
+    expect(events.of(StockRepuesto).map((e) => e.ref)).toEqual([
+      { ...curren, estilo: 'Black Silver', nombreProducto: null },
+    ]);
+    expect(events.of(MercanciaIngresada)[0].ingreso).toMatchObject({
+      estilo: 'Black Gold',
+      stock: 1,
+    });
+  });
+
+  it('con estiloExistente igual al de la compra, la fila renombrada recibe la compra', async () => {
+    const { service, filas, events } = makeServiceEnMemoria([fila('', 3)]);
+
+    await service.ingresoPorCompra({
+      ...compraCurren('Black Gold', 2),
+      estiloExistente: 'black gold',
+    });
+
+    expect(filas.map((f) => [f.estilo, f.stock])).toEqual([['black gold', 5]]);
+    expect(events.of(StockRepuesto)).toHaveLength(1);
+    expect(events.of(MercanciaIngresada)[0].ingreso).toMatchObject({
+      estilo: 'black gold',
+      stock: 5,
+    });
+  });
+
+  it('si ya existe una fila del estiloExistente, le suma las unidades sin estilo y borra la fila vacía', async () => {
+    const { service, filas } = makeServiceEnMemoria([
+      fila('', 3),
+      fila('Black Silver', 1),
+    ]);
+
+    await service.ingresoPorCompra({
+      ...compraCurren('Black Gold', 1),
+      estiloExistente: 'black silver',
+    });
+
+    expect(filas.map((f) => [f.estilo, f.stock])).toEqual([
+      ['Black Silver', 4],
+      ['Black Gold', 1],
+    ]);
+  });
+
+  it('con la fila sin estilo en 0, la borra y sigue como siempre', async () => {
+    const { service, filas, events } = makeServiceEnMemoria([fila('', 0)]);
+
+    await service.ingresoPorCompra(compraCurren('Black Gold', 1));
+
+    expect(filas.map((f) => [f.estilo, f.stock])).toEqual([['Black Gold', 1]]);
+    expect(events.of(StockRepuesto)).toHaveLength(0);
+  });
+
+  it('una compra sin estilo en un modelo sin desglosar no cambia', async () => {
+    const { service, filas } = makeServiceEnMemoria([fila('', 3)]);
+
+    await service.ingresoPorCompra(compraCurren('', 2));
+
+    expect(filas.map((f) => [f.estilo, f.stock])).toEqual([['', 5]]);
+  });
+
+  it('corregir una compra sin estilo a un estilo nuevo aplica la misma regla', async () => {
+    const sinDato = makeServiceEnMemoria([fila('', 5)]);
+    await expect(
+      sinDato.service.correccionDeCompra({
+        anterior: { ...curren, estilo: '', cantidad: 2 },
+        nueva: compraCurren('Black Gold', 2),
+        filaCambio: true,
+        identidadCambio: false,
+      }),
+    ).rejects.toThrow(
+      new BusinessRuleViolation(
+        'Curren 8365 tiene 3 unidades sin estilo: indica de qué estilo son antes de registrar un estilo nuevo.',
+      ),
+    );
+
+    const conDato = makeServiceEnMemoria([fila('', 5)]);
+    await conDato.service.correccionDeCompra({
+      anterior: { ...curren, estilo: '', cantidad: 2 },
+      nueva: {
+        ...compraCurren('Black Gold', 2),
+        estiloExistente: 'Black Silver',
+      },
+      filaCambio: true,
+      identidadCambio: false,
+    });
+    expect(conDato.filas.map((f) => [f.estilo, f.stock])).toEqual([
+      ['Black Silver', 3],
+      ['Black Gold', 2],
+    ]);
   });
 });
