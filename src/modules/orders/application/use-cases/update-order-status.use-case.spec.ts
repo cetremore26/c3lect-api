@@ -65,6 +65,7 @@ function makeUseCase(order: ReturnType<typeof makeOrder> | null) {
             marca: 'Rolex',
             cat: 'reloj',
             precio: 1000,
+            estilo: 'Plata',
           },
         ],
       ]),
@@ -105,7 +106,7 @@ describe('UpdateOrderStatusUseCase', () => {
     expect(events.publish).not.toHaveBeenCalled();
   });
 
-  it('al confirmar, publica PedidoConfirmado con marca/modelo resueltos, dentro de la transaccion', async () => {
+  it('al confirmar, publica PedidoConfirmado con marca/modelo/estilo resueltos, dentro de la transaccion', async () => {
     const { useCase, uow, events } = makeUseCase(
       makeOrder(EstadoPedido.PENDIENTE),
     );
@@ -129,6 +130,7 @@ describe('UpdateOrderStatusUseCase', () => {
           nombre: 'Rolex Submariner',
           marca: 'Rolex',
           modelo: 'Submariner',
+          estilo: 'Plata',
           cantidad: 2,
           precioUnitario: 1000,
         },

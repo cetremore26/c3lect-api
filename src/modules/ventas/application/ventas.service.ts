@@ -9,6 +9,7 @@ import {
   BusinessRuleViolation,
   NotFoundError,
 } from '../../../shared/domain/domain-error';
+import { normalizarEstilo } from '../../../shared/domain/estilo.util';
 import { combineMarcaModelo } from '../../../shared/domain/marca-modelo.util';
 import { calcGananciaPorVenta } from '../domain/ganancia';
 import { VentaEliminada, VentaManualRegistrada } from '../domain/venta-events';
@@ -59,6 +60,8 @@ export class VentasService {
       cmd.abono,
     );
 
+    const estilo = normalizarEstilo(cmd.estilo) || null;
+
     const venta = await this.uow.run(async () => {
       const nueva = await this.ventasRepository.create({
         fecha: new Date(cmd.fecha),
@@ -66,7 +69,7 @@ export class VentasService {
         celular: cmd.celular ?? null,
         marca: cmd.marca,
         modelo: cmd.modelo,
-        estilo: cmd.estilo ?? null,
+        estilo,
         precioVenta: cmd.precioVenta,
         costoProducto: cmd.costoProducto,
         costoEnvio: cmd.costoEnvio,
@@ -82,6 +85,7 @@ export class VentasService {
           ventaId: nueva.id,
           marca: cmd.marca,
           modelo: cmd.modelo,
+          estilo,
           cliente: cmd.cliente,
           celular: cmd.celular ?? null,
           precioVenta: cmd.precioVenta,
@@ -137,6 +141,7 @@ export class VentasService {
           ventaId: id,
           marca: existing.marca,
           modelo: existing.modelo,
+          estilo: normalizarEstilo(existing.estilo) || null,
         }),
       );
     });

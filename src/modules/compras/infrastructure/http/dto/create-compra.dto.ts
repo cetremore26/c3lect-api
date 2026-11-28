@@ -1,9 +1,10 @@
 import type { CreateCompraCommand } from '../../../application/compras.service';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsDateString,
   IsEnum,
   IsInt,
+  IsOptional,
   IsString,
   MaxLength,
   Min,
@@ -29,6 +30,21 @@ export class CreateCompraDto implements CreateCompraCommand {
   @IsString()
   @MaxLength(150)
   modelo: string;
+
+  @ApiPropertyOptional({ description: 'Estilo (variante) de la compra' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  estilo?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Estilo de las unidades que el modelo ya tenía sin estilo; se pide al agregar un estilo nuevo',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  estiloExistente?: string;
 
   @ApiProperty({ minimum: 1 })
   @IsInt()

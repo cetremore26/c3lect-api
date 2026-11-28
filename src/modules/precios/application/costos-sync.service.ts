@@ -29,13 +29,14 @@ export class CostosSyncService {
   async compraCorregida(c: {
     anterior: { modelo: string };
     nueva: CompraRef;
-    modeloCambio: boolean;
     actualizarPrecio: boolean;
   }): Promise<void> {
     if (!c.actualizarPrecio) return;
 
+    // Los precios son por modelo: un cambio solo de estilo no los toca.
+    const modeloCambio = c.anterior.modelo !== c.nueva.modelo;
     const existente = await this.precios.findByModelo(
-      c.modeloCambio ? c.anterior.modelo : c.nueva.modelo,
+      modeloCambio ? c.anterior.modelo : c.nueva.modelo,
     );
     if (existente) {
       await this.precios.update(existente.id, {

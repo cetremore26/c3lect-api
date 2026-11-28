@@ -26,6 +26,7 @@ export class ComprasRepository implements ComprasRepositoryPort {
         fecha: plan.fecha,
         marca: plan.marca,
         modelo: plan.modelo,
+        estilo: plan.estilo,
         cantidad: plan.cantidad,
         costoUnitario: plan.costoUnitario,
         costoTotal: plan.costoTotal,

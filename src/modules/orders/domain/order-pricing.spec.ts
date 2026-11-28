@@ -11,6 +11,7 @@ describe('priceOrderItems', () => {
     marca: 'Rolex',
     cat: 'relojes',
     precio: 1000,
+    estilo: 'Plata',
   };
   const products = new Map([[producto.id, producto]]);
 

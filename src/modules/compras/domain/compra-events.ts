@@ -7,9 +7,17 @@ import type { DomainEvent } from '../../../shared/domain/domain-event';
 export interface CompraData {
   marca: string | null;
   modelo: string;
+  /** Estilo normalizado; '' si la compra no lo trae. */
+  estilo: string;
   cantidad: number;
   costoUnitario: number;
   categoria: string;
+  /**
+   * De qué estilo son las unidades que el modelo ya tenía sin estilo. Solo
+   * viaja hasta inventario (no se guarda en la compra) y solo cuando el admin
+   * lo indicó al agregar un estilo nuevo.
+   */
+  estiloExistente?: string;
 }
 
 export class CompraRegistrada implements DomainEvent {
@@ -26,10 +34,15 @@ export class CompraCorregida implements DomainEvent {
   constructor(
     readonly correccion: {
       compraId: string;
-      anterior: { marca: string | null; modelo: string; cantidad: number };
+      anterior: {
+        marca: string | null;
+        modelo: string;
+        estilo: string;
+        cantidad: number;
+      };
       nueva: CompraData;
-      /** El modelo cambió: el stock pasa de un modelo a otro. */
-      modeloCambio: boolean;
+      /** Cambió el modelo o el estilo: el stock pasa de una fila a otra. */
+      filaCambio: boolean;
       /** Cambió marca y/o modelo: el producto del catálogo se renombra. */
       identidadCambio: boolean;
       /** Cambió el costo o el modelo: hay que tocar la tabla de precios. */

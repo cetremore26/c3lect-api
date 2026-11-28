@@ -28,6 +28,8 @@ export interface LineaInventariable {
   nombre: string;
   marca: string | null;
   modelo: string;
+  /** Estilo del producto; null si no tiene o el producto ya no existe. */
+  estilo: string | null;
   cantidad: number;
   precioUnitario: number;
 }

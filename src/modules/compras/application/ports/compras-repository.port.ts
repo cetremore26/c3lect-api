@@ -15,6 +15,7 @@ export interface NewCompraData {
   fecha: Date;
   marca: string;
   modelo: string;
+  estilo: string;
   cantidad: number;
   costoUnitario: number;
   costoTotal: number;

@@ -13,6 +13,7 @@ export class VentaManualRegistrada implements DomainEvent {
       ventaId: string;
       marca: string | null;
       modelo: string;
+      estilo: string | null;
       cliente: string;
       celular: string | null;
       precioVenta: number;
@@ -28,7 +29,12 @@ export class VentaEliminada implements DomainEvent {
   readonly name = VentaEliminada.NAME;
 
   constructor(
-    readonly venta: { ventaId: string; marca: string | null; modelo: string },
+    readonly venta: {
+      ventaId: string;
+      marca: string | null;
+      modelo: string;
+      estilo: string | null;
+    },
   ) {}
 }
 
@@ -45,7 +51,12 @@ export class VentasDePedidoAnuladas implements DomainEvent {
   constructor(
     readonly anulacion: {
       orderId: string;
-      lineas: { marca: string | null; modelo: string; cantidad: number }[];
+      lineas: {
+        marca: string | null;
+        modelo: string;
+        estilo: string | null;
+        cantidad: number;
+      }[];
     },
   ) {}
 }

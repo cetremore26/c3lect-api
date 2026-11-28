@@ -3,6 +3,7 @@ import {
   calcularStock,
   capitalItem,
   contarVentasPorModelo,
+  elegirFila,
 } from './inventario.util';
 
 describe('agruparComprasPorModelo', () => {
@@ -122,5 +123,42 @@ describe('calcularStock', () => {
 describe('capitalItem', () => {
   it('multiplica stock por costo unitario', () => {
     expect(capitalItem(5, 600)).toBe(3000);
+  });
+});
+
+describe('elegirFila', () => {
+  const fila = (estilo: string) => ({ id: `inv-${estilo || 'sin'}`, estilo });
+
+  it('elige la fila del estilo exacto, sin distinguir mayusculas ni espacios', () => {
+    const filas = [fila('Black Gold'), fila('Black Silver')];
+
+    expect(elegirFila(filas, 'black gold ')).toEqual({
+      tipo: 'fila',
+      item: filas[0],
+    });
+  });
+
+  it('si el estilo no tiene fila propia, cae a la fila sin estilo', () => {
+    const filas = [fila('')];
+
+    expect(elegirFila(filas, 'Café')).toEqual({ tipo: 'fila', item: filas[0] });
+  });
+
+  it('con fila sin estilo y fila con estilo, prefiere la del estilo y sin estilo usa la vacia', () => {
+    const filas = [fila(''), fila('Azul')];
+
+    expect(elegirFila(filas, 'Azul')).toEqual({ tipo: 'fila', item: filas[1] });
+    expect(elegirFila(filas, null)).toEqual({ tipo: 'fila', item: filas[0] });
+  });
+
+  it('en un modelo desglosado, sin estilo o con uno desconocido, falta el estilo', () => {
+    const filas = [fila('Black Gold'), fila('Black Silver')];
+
+    expect(elegirFila(filas, null)).toEqual({ tipo: 'falta-estilo' });
+    expect(elegirFila(filas, 'Rojo')).toEqual({ tipo: 'falta-estilo' });
+  });
+
+  it('sin filas, el modelo no esta rastreado', () => {
+    expect(elegirFila([], 'Azul')).toEqual({ tipo: 'no-rastreado' });
   });
 });

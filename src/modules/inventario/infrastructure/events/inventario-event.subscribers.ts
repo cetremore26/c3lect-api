@@ -13,6 +13,9 @@ import {
 // Adaptador de entrada: hechos de pedidos, ventas y compras → movimientos de
 // stock. Todos `in-transaction`: si inventario rechaza (stock insuficiente),
 // la operación que los originó se revierte.
+//
+// Todos los eventos traen el estilo (`''` = sin estilo, la fila base del
+// modelo).
 @Injectable()
 export class InventarioEventSubscribers implements OnModuleInit {
   constructor(
@@ -38,6 +41,7 @@ export class InventarioEventSubscribers implements OnModuleInit {
         this.movimientos.salidaPorVentaManual({
           marca: venta.marca,
           modelo: venta.modelo,
+          estilo: venta.estilo,
         }),
       'in-transaction',
     );
@@ -47,6 +51,7 @@ export class InventarioEventSubscribers implements OnModuleInit {
         this.movimientos.revertirVentaManual({
           marca: venta.marca,
           modelo: venta.modelo,
+          estilo: venta.estilo,
         }),
       'in-transaction',
     );
@@ -57,7 +62,13 @@ export class InventarioEventSubscribers implements OnModuleInit {
     );
     this.events.subscribe(
       CompraCorregida,
-      ({ correccion }) => this.movimientos.correccionDeCompra(correccion),
+      ({ correccion }) =>
+        this.movimientos.correccionDeCompra({
+          anterior: correccion.anterior,
+          nueva: correccion.nueva,
+          filaCambio: correccion.filaCambio,
+          identidadCambio: correccion.identidadCambio,
+        }),
       'in-transaction',
     );
   }

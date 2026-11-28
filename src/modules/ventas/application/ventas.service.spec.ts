@@ -80,6 +80,18 @@ describe('VentasService.create', () => {
     );
   });
 
+  it('publica VentaManualRegistrada con el estilo (null si viene vacío)', async () => {
+    const { service, repository, events } = makeService();
+    repository.create.mockResolvedValue({ id: 'venta-1' });
+
+    await service.create({ ...dtoBase, estilo: 'Black Gold' });
+    await service.create({ ...dtoBase, estilo: '  ' });
+
+    expect(events.of(VentaManualRegistrada).map((e) => e.venta.estilo)).toEqual(
+      ['Black Gold', null],
+    );
+  });
+
   it('marca la venta como elegible para Meta solo con canal digital y celular', async () => {
     const { service, repository, events } = makeService();
     repository.create.mockResolvedValue({ id: 'venta-1' });
@@ -204,6 +216,7 @@ describe('VentasService.remove', () => {
       id: 'venta-1',
       marca: 'Rolex',
       modelo: 'Submariner',
+      estilo: 'Black Gold',
       cliente: 'Ana',
     });
 
@@ -214,6 +227,7 @@ describe('VentasService.remove', () => {
       ventaId: 'venta-1',
       marca: 'Rolex',
       modelo: 'Submariner',
+      estilo: 'Black Gold',
     });
     expect(audit.log).toHaveBeenCalledWith(
       'ELIMINAR',

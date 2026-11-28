@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { BusinessRuleViolation } from '../../../../shared/domain/domain-error';
+import { normalizarEstilo } from '../../../../shared/domain/estilo.util';
 import { deriveMarcaModeloFromProduct } from '../../../../shared/domain/marca-modelo.util';
 import {
   PricedOrder,
@@ -59,7 +60,11 @@ export class ResolveOrderItemsUseCase {
     for (const item of priced.itemsData) {
       const product = products.get(item.productId)!;
       const { modelo } = deriveMarcaModeloFromProduct(product);
-      const fila = await this.inventory.filaDeStock(modelo, product.nombre);
+      const fila = await this.inventory.filaDeStock(
+        modelo,
+        product.nombre,
+        normalizarEstilo(product.estilo) || null,
+      );
       if (fila === null) continue;
       const acumulado = porFila.get(fila.id) ?? {
         stock: fila.stock,

@@ -45,7 +45,6 @@ describe('CostosSyncService', () => {
     await service.compraCorregida({
       anterior: { modelo: 'Submariner' },
       nueva: { ...compra, costoUnitario: 1000 },
-      modeloCambio: false,
       actualizarPrecio: true,
     });
 
@@ -63,7 +62,6 @@ describe('CostosSyncService', () => {
     await service.compraCorregida({
       anterior: { modelo: 'Submariner' },
       nueva: { ...compra, modelo: 'Daytona' },
-      modeloCambio: true,
       actualizarPrecio: true,
     });
 
@@ -73,13 +71,26 @@ describe('CostosSyncService', () => {
     );
   });
 
+  it('si solo cambia el estilo, no toca precios', async () => {
+    const { service, repo } = makeService({ id: 'p1' });
+
+    await service.compraCorregida({
+      anterior: { modelo: 'Submariner' },
+      nueva: compra,
+      actualizarPrecio: false,
+    });
+
+    expect(repo.findByModelo).not.toHaveBeenCalled();
+    expect(repo.update).not.toHaveBeenCalled();
+    expect(repo.create).not.toHaveBeenCalled();
+  });
+
   it('sin cambios de costo ni identidad, no toca precios', async () => {
     const { service, repo } = makeService({ id: 'p1' });
 
     await service.compraCorregida({
       anterior: { modelo: 'Submariner' },
       nueva: compra,
-      modeloCambio: false,
       actualizarPrecio: false,
     });
 

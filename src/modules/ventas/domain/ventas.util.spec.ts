@@ -157,6 +157,24 @@ describe('planVentaUpdate', () => {
     ).not.toThrow();
   });
 
+  it('lanza si cambia el estilo normalizado', () => {
+    const conEstilo = { ...existente, estilo: 'Black Gold' };
+    expect(() =>
+      planVentaUpdate(conEstilo, { estilo: 'Black Silver' }),
+    ).toThrow(
+      'No se puede cambiar la marca, el modelo ni el estilo de una venta: bórrala y créala de nuevo.',
+    );
+  });
+
+  it('no lanza si el estilo solo cambia en mayúsculas o espacios, y lo conserva', () => {
+    const conEstilo = { ...existente, estilo: 'Black Gold' };
+    const plan = planVentaUpdate(conEstilo, { estilo: ' black gold ' });
+    expect(plan.estilo).toBe('Black Gold');
+    expect(planVentaUpdate(conEstilo, { estilo: undefined }).estilo).toBe(
+      'Black Gold',
+    );
+  });
+
   it('sin fecha en el dto, conserva la existente', () => {
     const plan = planVentaUpdate(existente, {});
     expect(plan.fecha).toBe(existente.fecha);
@@ -167,13 +185,36 @@ describe('agruparUnidadesPorModelo', () => {
   it('agrupa unidades por marca y modelo', () => {
     expect(
       agruparUnidadesPorModelo([
-        { marca: 'Rolex', modelo: 'Submariner' },
-        { marca: 'Rolex', modelo: 'Submariner' },
-        { marca: null, modelo: 'Organizador' },
+        { marca: 'Rolex', modelo: 'Submariner', estilo: null },
+        { marca: 'Rolex', modelo: 'Submariner', estilo: null },
+        { marca: null, modelo: 'Organizador', estilo: null },
       ]),
     ).toEqual([
-      { marca: 'Rolex', modelo: 'Submariner', cantidad: 2 },
-      { marca: null, modelo: 'Organizador', cantidad: 1 },
+      { marca: 'Rolex', modelo: 'Submariner', estilo: null, cantidad: 2 },
+      { marca: null, modelo: 'Organizador', estilo: null, cantidad: 1 },
+    ]);
+  });
+
+  it('separa estilos distintos del mismo modelo', () => {
+    expect(
+      agruparUnidadesPorModelo([
+        { marca: 'Nike', modelo: '8365', estilo: 'Black Gold' },
+        { marca: 'Nike', modelo: '8365', estilo: 'Black Silver' },
+      ]),
+    ).toEqual([
+      { marca: 'Nike', modelo: '8365', estilo: 'Black Gold', cantidad: 1 },
+      { marca: 'Nike', modelo: '8365', estilo: 'Black Silver', cantidad: 1 },
+    ]);
+  });
+
+  it('junta estilos que solo difieren en mayúsculas o espacios', () => {
+    expect(
+      agruparUnidadesPorModelo([
+        { marca: 'Nike', modelo: '8365', estilo: 'Black Gold' },
+        { marca: 'Nike', modelo: '8365', estilo: ' black gold ' },
+      ]),
+    ).toEqual([
+      { marca: 'Nike', modelo: '8365', estilo: 'Black Gold', cantidad: 2 },
     ]);
   });
 });

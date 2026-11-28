@@ -258,13 +258,15 @@ model AuditLog {
 model InventarioMaestro {
   id            String   @id @default(uuid())
   marca         String?
-  modelo        String   @unique
+  modelo        String
+  estilo        String   @default("")
   stock         Int      @default(0)
   costoUnitario Int      @default(0) @map("costo_unitario")
   categoria     String   @default("Reloj")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
+  @@unique([modelo, estilo])
   @@map("inventario_maestro")
 }
 
@@ -314,6 +316,7 @@ model Purchase {
   fecha         DateTime @db.Date
   marca         String?
   modelo        String
+  estilo        String   @default("")
   cantidad      Int
   costoUnitario Int      @map("costo_unitario")
   costoTotal    Int      @map("costo_total")
