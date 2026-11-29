@@ -1,4 +1,27 @@
-import { costoTotalCompra, planCompraUpdate } from './compras.util';
+import {
+  costoTotalCompra,
+  exigirEstiloSegunCategoria,
+  planCompraUpdate,
+} from './compras.util';
+
+describe('exigirEstiloSegunCategoria', () => {
+  it('relojes y perfumes exigen estilo', () => {
+    expect(() => exigirEstiloSegunCategoria('Reloj', ' ')).toThrow(
+      'Indica el estilo de la compra.',
+    );
+    expect(() => exigirEstiloSegunCategoria('Perfume', null)).toThrow(
+      'Indica el estilo de la compra.',
+    );
+    expect(() => exigirEstiloSegunCategoria('Perfume', 'Dulce')).not.toThrow();
+  });
+
+  it('un accesorio nunca lleva estilo', () => {
+    expect(() => exigirEstiloSegunCategoria('Accesorio', '')).not.toThrow();
+    expect(() => exigirEstiloSegunCategoria('Accesorio', 'Negro')).toThrow(
+      'Un accesorio no lleva estilo.',
+    );
+  });
+});
 
 describe('costoTotalCompra', () => {
   it('multiplica cantidad por costo unitario', () => {
@@ -14,7 +37,7 @@ describe('planCompraUpdate', () => {
     cantidad: 5,
     costoUnitario: 900,
     categoria: 'Reloj',
-    estilo: '',
+    estilo: 'Negro',
   };
 
   it('sin dto, conserva todos los valores existentes', () => {
@@ -99,5 +122,14 @@ describe('planCompraUpdate', () => {
     const plan = planCompraUpdate({ ...existente, estilo: 'Café' }, {});
     expect(plan.estilo).toBe('Café');
     expect(plan.filaCambio).toBe(false);
+  });
+
+  it('al editar, quitar el estilo de un reloj o pasarlo a accesorio con estilo se rechaza', () => {
+    expect(() => planCompraUpdate(existente, { estilo: '' })).toThrow(
+      'Indica el estilo de la compra.',
+    );
+    expect(() =>
+      planCompraUpdate(existente, { categoria: 'Accesorio' }),
+    ).toThrow('Un accesorio no lleva estilo.');
   });
 });

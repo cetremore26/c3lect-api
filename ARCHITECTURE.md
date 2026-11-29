@@ -75,15 +75,15 @@ adaptador, y TypeScript avisa si DTO y comando se desincronizan.
 | Contexto | Módulo(s) | Tablas | Publica | Escucha |
 |---|---|---|---|---|
 | Identidad | `auth`, `users`, `account` | `users`, `addresses`, `refresh_tokens`, `otp_codes`, `password_resets` | `UsuarioRegistrado`, `CodigoDeAccesoSolicitado`, `RestablecimientoDeClaveSolicitado` | — |
-| Catálogo | `products` | `productos` | — | `StockAgotado`, `StockRepuesto`, `MercanciaIngresada` |
+| Catálogo | `products` | `productos` | `EstiloDeProductoRenombrado` | `StockAgotado`, `StockRepuesto`, `MercanciaIngresada` |
 | Precios | `precios` | `calculo_precios` | — | `CompraRegistrada`, `CompraCorregida`, `InventarioRecalculado` |
 | Marcas | `marcas` | — (lee catálogo y compras) | — | — |
 | Promociones | `promotions` | `promotions` | — | — |
 | Pedidos | `orders` | `orders`, `order_items`, `shipping_info`, `order_status_history` | `PedidoCreado`, `PedidoConfirmado`, `ConfirmacionDePedidoRevertida`, `EstadoDePedidoCambiado` | `UsuarioRegistrado` |
 | Pagos | `payments` | `payments` | `PagoAprobado`, `PagoSinPedido`, `PagoDuplicado`, `PagoReembolsado` | — |
-| Inventario | `inventario` | `inventario_maestro` | `StockAgotado`, `StockRepuesto`, `MercanciaIngresada`, `SalidaPorPedidoRegistrada`, `InventarioRecalculado` | `PedidoConfirmado`, `VentasDePedidoAnuladas`, `VentaManualRegistrada`, `VentaEliminada`, `CompraRegistrada`, `CompraCorregida` |
-| Ventas | `ventas` | `historical_sales` | `VentaManualRegistrada`, `VentaEliminada`, `VentasDePedidoAnuladas` | `SalidaPorPedidoRegistrada`, `ConfirmacionDePedidoRevertida` |
-| Compras | `compras` | `purchases` | `CompraRegistrada`, `CompraCorregida` | — |
+| Inventario | `inventario` | `inventario_maestro` | `StockAgotado`, `StockRepuesto`, `MercanciaIngresada`, `SalidaPorPedidoRegistrada`, `InventarioRecalculado` | `PedidoConfirmado`, `VentasDePedidoAnuladas`, `VentaManualRegistrada`, `VentaEliminada`, `CompraRegistrada`, `CompraCorregida`, `EstiloDeProductoRenombrado` |
+| Ventas | `ventas` | `historical_sales` | `VentaManualRegistrada`, `VentaEliminada`, `VentasDePedidoAnuladas` | `SalidaPorPedidoRegistrada`, `ConfirmacionDePedidoRevertida`, `EstiloDeProductoRenombrado` |
+| Compras | `compras` | `purchases` | `CompraRegistrada`, `CompraCorregida` | `EstiloDeProductoRenombrado` |
 | Gastos | `gastos` | `expenses` | — | — |
 | Reseñas | `resenas` | `resenas` | — | — (consulta pedidos e identidad por sus fachadas) |
 | Auditoría | `audit` | `audit_log` | — | — (expone el puerto global `AUDIT_LOG`) |
@@ -159,6 +159,26 @@ Supabase) no deben tocar nada interno:
 migración con las dos existentes), y agrégala a la lista de vistas permitidas
 del int-spec (si no, el test falla). Una vista simple es actualizable, así que sin el `REVOKE`
 quedaría abierta a escrituras.
+
+## Estilo de las variantes
+
+Cada producto del catálogo es una variante (modelo + estilo: color en
+relojes, familia olfativa en perfumes). El estilo es su identidad en
+inventario (`inventario_maestro` tiene una fila por modelo y estilo), compras
+y ventas. Solo los accesorios no llevan estilo (`''`).
+
+- Toda compra indica su estilo, salvo los accesorios, que nunca lo llevan
+  (`exigirEstiloSegunCategoria`, en compras).
+- Recalcular inventario (`InventarioService.seed`) calcula el stock de cada
+  variante como lo comprado menos lo vendido de ese modelo y estilo. Si el
+  histórico no cuadra (un modelo con compras con y sin estilo, ventas de un
+  estilo sin compras, más vendidas que compradas) no escribe nada y devuelve
+  la lista de problemas.
+- Cambiar el estilo de un producto (`UpdateProductUseCase`) publica
+  `EstiloDeProductoRenombrado` `in-transaction`: inventario renombra la fila,
+  y compras y ventas renombran su histórico. Si el modelo ya tiene stock del
+  estilo nuevo, o si otro producto del mismo nombre ya lo usa, se rechaza y
+  no cambia nada.
 
 ## Consultas vs. efectos entre contextos
 

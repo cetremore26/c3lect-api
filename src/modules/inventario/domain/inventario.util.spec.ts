@@ -1,9 +1,8 @@
 import {
   agruparComprasPorModelo,
-  calcularStock,
   capitalItem,
-  contarVentasPorModelo,
   elegirFila,
+  recalcularVariantes,
 } from './inventario.util';
 
 describe('agruparComprasPorModelo', () => {
@@ -93,30 +92,132 @@ describe('agruparComprasPorModelo', () => {
   });
 });
 
-describe('contarVentasPorModelo', () => {
-  it('cuenta una venta por cada fila, incluidas las de precio cero', () => {
-    const resultado = contarVentasPorModelo([
-      { modelo: 'Submariner' },
-      { modelo: 'Submariner' },
-      { modelo: 'G-Shock' },
-    ]);
+describe('recalcularVariantes', () => {
+  const compra = (
+    modelo: string,
+    estilo: string,
+    cantidad: number,
+    costoUnitario = 100,
+    marca: string | null = 'Curren',
+  ) => ({ marca, modelo, estilo, cantidad, costoUnitario, categoria: 'Reloj' });
 
-    expect(resultado.Submariner).toBe(2);
-    expect(resultado['G-Shock']).toBe(1);
+  it('calcula el stock de cada estilo como comprado menos vendido', () => {
+    const r = recalcularVariantes(
+      [compra('8291', 'Azul', 2), compra('8291', 'Café', 3)],
+      [
+        { modelo: '8291', estilo: 'Azul' },
+        { modelo: '8291', estilo: 'café ' },
+        { modelo: '8291', estilo: 'Café' },
+      ],
+    );
+
+    expect(r).toEqual({
+      variantes: [
+        expect.objectContaining({
+          modelo: '8291',
+          estilo: 'Azul',
+          comprados: 2,
+          vendidos: 1,
+        }),
+        expect.objectContaining({
+          modelo: '8291',
+          estilo: 'Café',
+          comprados: 3,
+          vendidos: 2,
+        }),
+      ],
+    });
   });
 
-  it('devuelve un objeto vacio sin ventas', () => {
-    expect(contarVentasPorModelo([])).toEqual({});
-  });
-});
+  it('suma varias compras del mismo estilo con costo, marca y escritura de la mas reciente', () => {
+    const r = recalcularVariantes(
+      [
+        compra('8291', 'black gold', 1, 100, 'Curren'),
+        compra('8291', 'Black Gold', 2, 120, null),
+      ],
+      [],
+    );
 
-describe('calcularStock', () => {
-  it('resta las unidades vendidas a las compradas', () => {
-    expect(calcularStock(10, 4)).toBe(6);
+    expect(r).toEqual({
+      variantes: [
+        {
+          modelo: '8291',
+          estilo: 'Black Gold',
+          marca: 'Curren',
+          comprados: 3,
+          vendidos: 0,
+          costoUnitario: 120,
+          categoria: 'Reloj',
+        },
+      ],
+    });
   });
 
-  it('nunca baja de cero aunque se hayan vendido mas de las compradas', () => {
-    expect(calcularStock(3, 5)).toBe(0);
+  it('un accesorio sin estilo es una variante valida', () => {
+    const r = recalcularVariantes(
+      [compra('Organizador', '', 2)],
+      [{ modelo: 'Organizador', estilo: null }],
+    );
+
+    expect(r).toEqual({
+      variantes: [
+        expect.objectContaining({ estilo: '', comprados: 2, vendidos: 1 }),
+      ],
+    });
+  });
+
+  it('ignora las ventas de modelos sin compras (no rastreados)', () => {
+    const r = recalcularVariantes(
+      [compra('8291', 'Azul', 1)],
+      [{ modelo: 'prueba', estilo: null }],
+    );
+
+    expect(r).toEqual({
+      variantes: [expect.objectContaining({ modelo: '8291', vendidos: 0 })],
+    });
+  });
+
+  it('rechaza un modelo con compras con estilo y sin estilo a la vez', () => {
+    const r = recalcularVariantes(
+      [compra('8291', '', 1), compra('8291', 'Azul', 1)],
+      [],
+    );
+
+    expect(r).toEqual({
+      problemas: [expect.stringContaining('8291: tiene compras con estilo')],
+    });
+  });
+
+  it('rechaza ventas de un estilo sin compras de ese estilo, agrupadas', () => {
+    const r = recalcularVariantes(
+      [compra('8291', 'Azul', 3)],
+      [
+        { modelo: '8291', estilo: 'Brown' },
+        { modelo: '8291', estilo: 'brown' },
+        { modelo: '8291', estilo: null },
+      ],
+    );
+
+    expect(r).toEqual({
+      problemas: [
+        '8291 (Brown): 2 ventas de un estilo sin compras registradas.',
+        '8291 (sin estilo): 1 venta de un estilo sin compras registradas.',
+      ],
+    });
+  });
+
+  it('rechaza mas ventas que compras de un estilo', () => {
+    const r = recalcularVariantes(
+      [compra('8291', 'Azul', 1)],
+      [
+        { modelo: '8291', estilo: 'Azul' },
+        { modelo: '8291', estilo: 'Azul' },
+      ],
+    );
+
+    expect(r).toEqual({
+      problemas: ['8291 (Azul): 2 vendidas y solo 1 compradas.'],
+    });
   });
 });
 
@@ -138,7 +239,7 @@ describe('elegirFila', () => {
     });
   });
 
-  it('si el estilo no tiene fila propia, cae a la fila sin estilo', () => {
+  it('si el estilo no tiene fila propia, cae a la fila sin estilo (accesorio)', () => {
     const filas = [fila('')];
 
     expect(elegirFila(filas, 'Café')).toEqual({ tipo: 'fila', item: filas[0] });

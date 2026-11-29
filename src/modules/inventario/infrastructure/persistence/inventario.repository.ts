@@ -145,53 +145,55 @@ export class InventarioRepository implements InventarioRepositoryPort {
     await this.db.client.inventarioMaestro.delete({ where: { id } });
   }
 
-  async modelosDesglosados(): Promise<string[]> {
-    const filas = await this.db.client.inventarioMaestro.findMany({
-      where: { estilo: { not: '' } },
-      select: { modelo: true, estilo: true },
-    });
-    return [
-      ...new Set(
-        filas
-          .filter((f) => normalizarEstilo(f.estilo) !== '')
-          .map((f) => f.modelo),
-      ),
-    ];
-  }
-
-  async applySeed(modelosActivos: string[], filas: SeedRow[]): Promise<number> {
+  async applySeed(filas: SeedRow[]): Promise<number> {
     const client = this.db.client;
-    const desglosados = await this.modelosDesglosados();
-    // Solo filas sin estilo, y nunca de un modelo desglosado (el nombre se
-    // compara sin distinguir mayúsculas, como filasDelModelo).
-    await client.inventarioMaestro.deleteMany({
-      where: {
-        estilo: '',
-        modelo: { notIn: modelosActivos },
-        NOT: desglosados.map((m) => ({
-          modelo: { equals: m, mode: 'insensitive' as const },
-        })),
-      },
+    const existentes = await client.inventarioMaestro.findMany({
+      select: { id: true, modelo: true, estilo: true },
     });
 
-    for (const fila of filas) {
-      await client.inventarioMaestro.upsert({
-        where: { modelo_estilo: { modelo: fila.modelo, estilo: '' } },
-        update: {
-          marca: fila.marca,
-          stock: fila.stock,
-          costoUnitario: fila.costoUnitario,
-          categoria: fila.categoria,
-        },
-        create: {
-          marca: fila.marca,
-          modelo: fila.modelo,
-          estilo: '',
-          stock: fila.stock,
-          costoUnitario: fila.costoUnitario,
-          categoria: fila.categoria,
-        },
+    // Primero se decide a qué fila existente va cada variante (la escrita
+    // igual antes que la que solo difiere en mayúsculas), luego se borran las
+    // sobrantes y al final se escribe: así renombrar 'black gold' a
+    // 'Black Gold' nunca choca con el índice único.
+    const usadas = new Set<string>();
+    const plan = filas.map((fila) => {
+      const candidatas = existentes.filter(
+        (e) =>
+          e.modelo === fila.modelo &&
+          !usadas.has(e.id) &&
+          mismoEstilo(e.estilo, fila.estilo),
+      );
+      const existente =
+        candidatas.find((e) => e.estilo === normalizarEstilo(fila.estilo)) ??
+        candidatas[0];
+      if (existente) usadas.add(existente.id);
+      return { fila, id: existente?.id ?? null };
+    });
+
+    const sobrantes = existentes
+      .filter((e) => !usadas.has(e.id))
+      .map((e) => e.id);
+    if (sobrantes.length > 0) {
+      await client.inventarioMaestro.deleteMany({
+        where: { id: { in: sobrantes } },
       });
+    }
+
+    for (const { fila, id } of plan) {
+      const datos = {
+        marca: fila.marca,
+        estilo: normalizarEstilo(fila.estilo),
+        stock: fila.stock,
+        costoUnitario: fila.costoUnitario,
+        categoria: fila.categoria,
+      };
+      if (id) {
+        await client.inventarioMaestro.update({ where: { id }, data: datos });
+      } else {
+        await client.inventarioMaestro.create({
+          data: { modelo: fila.modelo, ...datos },
+        });
+      }
     }
     return filas.length;
   }

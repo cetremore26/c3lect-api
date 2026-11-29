@@ -20,7 +20,10 @@ import {
   VentaCambios,
 } from '../domain/ventas.util';
 import { VENTAS_REPOSITORY } from './ports/ventas-repository.port';
-import type { VentasRepositoryPort } from './ports/ventas-repository.port';
+import type {
+  RenombreDeEstilo,
+  VentasRepositoryPort,
+} from './ports/ventas-repository.port';
 
 export interface CreateVentaCommand {
   fecha: string;
@@ -161,5 +164,14 @@ export class VentasService {
     const venta = await this.ventasRepository.findById(id);
     if (!venta) throw new NotFoundError(`Venta ${id} no encontrada`);
     return venta;
+  }
+
+  /**
+   * El catálogo renombró el estilo de la variante (EstiloDeProductoRenombrado,
+   * in-transaction): el histórico sigue el nombre nuevo para que el recálculo
+   * de inventario lo cuente en la misma variante.
+   */
+  async renombrarEstilo(renombre: RenombreDeEstilo): Promise<void> {
+    await this.ventasRepository.renombrarEstilo(renombre);
   }
 }

@@ -2,7 +2,10 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EVENT_BUS } from '../../../shared/application/ports/event-bus.port';
 import type { EventBusPort } from '../../../shared/application/ports/event-bus.port';
 import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
-import { normalizarEstilo } from '../../../shared/domain/estilo.util';
+import {
+  mismoEstilo,
+  normalizarEstilo,
+} from '../../../shared/domain/estilo.util';
 import { combineMarcaModelo } from '../../../shared/domain/marca-modelo.util';
 import {
   MercanciaIngresada,
@@ -370,6 +373,37 @@ export class MovimientosService {
         }),
       );
     }
+  }
+
+  /**
+   * El catálogo renombró el estilo de una variante: su fila de inventario
+   * pasa a llamarse igual, con el mismo stock. Si el modelo ya tiene otra
+   * fila con el estilo nuevo se rechaza (y se revierte el cambio del
+   * producto): juntar dos variantes no es un renombre. Una variante sin fila
+   * (sin compras) no tiene nada que renombrar.
+   */
+  async renombrarEstilo(renombre: {
+    modelo: string;
+    nombre: string;
+    anterior: string;
+    nuevo: string;
+  }): Promise<void> {
+    const filas = await this.inventario.filasDelModelo(
+      renombre.modelo,
+      renombre.nombre,
+    );
+    const fila = filas.find((f) => mismoEstilo(f.estilo, renombre.anterior));
+    if (!fila) return;
+    if (
+      filas.some(
+        (f) => f.id !== fila.id && mismoEstilo(f.estilo, renombre.nuevo),
+      )
+    ) {
+      throw new BusinessRuleViolation(
+        `${renombre.nombre} ya tiene stock registrado del estilo ${renombre.nuevo}: no se puede renombrar ${renombre.anterior} a ese estilo.`,
+      );
+    }
+    await this.inventario.asignarEstilo(fila.id, renombre.nuevo);
   }
 
   private async publicarIngreso(

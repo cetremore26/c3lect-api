@@ -15,6 +15,8 @@ export interface InventarioItem {
 
 export interface SeedRow {
   modelo: string;
+  /** `''` = sin estilo (solo accesorios). */
+  estilo: string;
   marca: string | null;
   stock: number;
   costoUnitario: number;
@@ -113,15 +115,10 @@ export interface InventarioRepositoryPort {
   borrar(id: string): Promise<void>;
 
   /**
-   * Modelos (nombre tal como está guardado) con alguna fila con estilo: su
-   * stock está desglosado y el recálculo no debe tocarlo.
+   * Deja el inventario exactamente con `filas`, una por (modelo, estilo): la
+   * fila existente del mismo estilo (sin distinguir mayúsculas ni espacios)
+   * se actualiza, la que falta se crea y toda fila que no esté en `filas` se
+   * borra. Devuelve cuántas filas quedaron.
    */
-  modelosDesglosados(): Promise<string[]>;
-
-  /**
-   * Borra las filas sin estilo de los modelos fuera de `modelosActivos` y hace
-   * upsert de `filas` (siempre con estilo ''). Nunca borra ni toca modelos
-   * desglosados por estilo.
-   */
-  applySeed(modelosActivos: string[], filas: SeedRow[]): Promise<number>;
+  applySeed(filas: SeedRow[]): Promise<number>;
 }

@@ -42,7 +42,6 @@ function makeService(item: Fila | null = submariner) {
     asignarEstilo: jest.fn(),
     borrar: jest.fn(),
     applySeed: jest.fn(),
-    modelosDesglosados: jest.fn(),
   };
   const events = fakeEventBus();
   const service = new MovimientosService(repo, events);
@@ -938,5 +937,57 @@ describe('MovimientosService ingreso sin estilo (regla 3)', () => {
       ['', 5],
       ['Black Gold', 1],
     ]);
+  });
+});
+
+describe('MovimientosService.renombrarEstilo', () => {
+  const renombre = {
+    modelo: '8291',
+    nombre: 'Curren 8291',
+    anterior: 'Brown',
+    nuevo: 'Café',
+  };
+
+  it('renombra la fila del estilo anterior, buscando el modelo con el nombre legado', async () => {
+    const brown = { ...fila('brown', 2), modelo: '8291' };
+    const { service, repo } = makeServiceConFilas([brown]);
+
+    await service.renombrarEstilo(renombre);
+
+    expect(repo.filasDelModelo).toHaveBeenCalledWith('8291', 'Curren 8291');
+    expect(repo.asignarEstilo).toHaveBeenCalledWith(brown.id, 'Café');
+  });
+
+  it('un cambio solo de mayúsculas renombra la misma fila', async () => {
+    const gold = fila('black gold', 1);
+    const { service, repo } = makeServiceConFilas([gold]);
+
+    await service.renombrarEstilo({
+      ...renombre,
+      anterior: 'black gold',
+      nuevo: 'Black Gold',
+    });
+
+    expect(repo.asignarEstilo).toHaveBeenCalledWith(gold.id, 'Black Gold');
+  });
+
+  it('sin fila del estilo anterior no hace nada', async () => {
+    const { service, repo } = makeServiceConFilas([fila('Azul', 1)]);
+
+    await service.renombrarEstilo(renombre);
+
+    expect(repo.asignarEstilo).not.toHaveBeenCalled();
+  });
+
+  it('rechaza si el modelo ya tiene fila del estilo nuevo', async () => {
+    const { service, repo } = makeServiceConFilas([
+      fila('Brown', 1),
+      fila('café', 2),
+    ]);
+
+    await expect(service.renombrarEstilo(renombre)).rejects.toBeInstanceOf(
+      BusinessRuleViolation,
+    );
+    expect(repo.asignarEstilo).not.toHaveBeenCalled();
   });
 });

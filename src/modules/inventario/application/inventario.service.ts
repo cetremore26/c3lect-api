@@ -6,11 +6,11 @@ import type { EventBusPort } from '../../../shared/application/ports/event-bus.p
 import { UNIT_OF_WORK } from '../../../shared/application/ports/unit-of-work.port';
 import type { UnitOfWorkPort } from '../../../shared/application/ports/unit-of-work.port';
 import { InventarioRecalculado } from '../domain/inventario-events';
+import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
 import {
   agruparComprasPorModelo,
-  calcularStock,
   capitalItem,
-  contarVentasPorModelo,
+  recalcularVariantes,
 } from '../domain/inventario.util';
 import { HISTORIAL_COMPRAS, HISTORIAL_VENTAS } from './ports/historial.port';
 import type {
@@ -47,62 +47,51 @@ export class InventarioService {
     return this.inventarioRepository.findStockPublico();
   }
 
+  /**
+   * Recalcula el stock de cada variante (modelo, estilo) desde las compras y
+   * ventas históricas. Si el histórico no cuadra (compras con y sin estilo en
+   * un modelo, ventas de un estilo sin compras, más vendidas que compradas)
+   * no se escribe nada y se devuelve la lista de problemas a corregir.
+   */
   async seed(userId?: string) {
     const [compras, ventas] = await Promise.all([
       this.compras.listar(),
       this.ventas.modelosVendidos(),
     ]);
 
+    const resultado = recalcularVariantes(compras, ventas);
+    if ('problemas' in resultado) {
+      throw new BusinessRuleViolation(
+        `No se puede recalcular el inventario: ${resultado.problemas.join(' ')}`,
+      );
+    }
+
+    const filas: SeedRow[] = resultado.variantes.map((v) => ({
+      modelo: v.modelo,
+      estilo: v.estilo,
+      marca: v.marca,
+      stock: v.comprados - v.vendidos,
+      costoUnitario: v.costoUnitario,
+      categoria: v.categoria,
+    }));
+    // Precios es por modelo: su costo es el de la compra más reciente del
+    // modelo, sea del estilo que sea.
     const porModelo = agruparComprasPorModelo(compras);
-    const ventasPorModelo = contarVentasPorModelo(ventas);
     const modelosActivos = Object.keys(porModelo);
 
-    // El historial de compras no trae estilo: recalcular un modelo ya
-    // desglosado borraría el reparto, así que se deja intacto.
-    const desglosados = await this.inventarioRepository.modelosDesglosados();
-    const desglosadosMin = new Set(desglosados.map((m) => m.toLowerCase()));
-    const omitidos = desglosados;
-    const aRecalcular = modelosActivos.filter(
-      (m) => !desglosadosMin.has(m.toLowerCase()),
-    );
-
-    const filas: SeedRow[] = aRecalcular.map((modelo) => {
-      const datos = porModelo[modelo];
-      const vendidos = ventasPorModelo[modelo] ?? 0;
-      return {
-        modelo,
-        marca: datos.marca,
-        stock: calcularStock(datos.cantidad, vendidos),
-        costoUnitario: datos.costoUnitario,
-        categoria: datos.categoria,
-      };
-    });
-
-    // Inventario y la tabla de precios deben quedar sincronizados: el upsert
-    // de inventario y la reacción de precios a InventarioRecalculado corren
-    // en una sola transacción.
+    // Inventario y la tabla de precios deben quedar sincronizados: la
+    // escritura de inventario y la reacción de precios a InventarioRecalculado
+    // corren en una sola transacción.
     const upsertados = await this.uow.run(
       async () => {
-        const count = await this.inventarioRepository.applySeed(
-          modelosActivos,
-          filas,
-        );
-        // Precios borra los precios de los modelos fuera de modelosActivos:
-        // los omitidos siguen ahí, pero sin filas (no se recalcula su costo).
-        const activosEvento = [
-          ...modelosActivos,
-          ...omitidos.filter(
-            (o) =>
-              !modelosActivos.some((m) => m.toLowerCase() === o.toLowerCase()),
-          ),
-        ];
+        const count = await this.inventarioRepository.applySeed(filas);
         await this.events.publish(
           new InventarioRecalculado({
-            modelosActivos: activosEvento,
-            filas: filas.map((f) => ({
-              marca: f.marca,
-              modelo: f.modelo,
-              costoUnitario: f.costoUnitario,
+            modelosActivos,
+            filas: modelosActivos.map((modelo) => ({
+              marca: porModelo[modelo].marca,
+              modelo,
+              costoUnitario: porModelo[modelo].costoUnitario,
             })),
           }),
         );
@@ -115,10 +104,10 @@ export class InventarioService {
       'RECALCULAR',
       'inventario',
       'seed',
-      `Inventario recalculado desde compras/ventas históricas: ${upsertados} modelo(s)`,
+      `Inventario recalculado desde compras/ventas históricas: ${upsertados} variante(s) de ${modelosActivos.length} modelo(s)`,
       userId,
     );
 
-    return { seeded: upsertados, modelos: modelosActivos, omitidos };
+    return { seeded: upsertados, modelos: modelosActivos };
   }
 }

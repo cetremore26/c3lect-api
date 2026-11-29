@@ -12,10 +12,14 @@ import { CompraCorregida, CompraRegistrada } from '../domain/compra-events';
 import {
   CompraCambios,
   costoTotalCompra,
+  exigirEstiloSegunCategoria,
   planCompraUpdate,
 } from '../domain/compras.util';
 import { COMPRAS_REPOSITORY } from './ports/compras-repository.port';
-import type { ComprasRepositoryPort } from './ports/compras-repository.port';
+import type {
+  ComprasRepositoryPort,
+  RenombreDeEstilo,
+} from './ports/compras-repository.port';
 
 export interface CreateCompraCommand {
   fecha: string;
@@ -51,6 +55,7 @@ export class ComprasService {
   async create(cmd: CreateCompraCommand, userId?: string) {
     const costoTotal = costoTotalCompra(cmd.cantidad, cmd.costoUnitario);
     const estilo = normalizarEstilo(cmd.estilo);
+    exigirEstiloSegunCategoria(cmd.categoria, estilo);
 
     const compra = await this.uow.run(async () => {
       const nueva = await this.comprasRepository.create({
@@ -131,5 +136,14 @@ export class ComprasService {
     );
 
     return compra;
+  }
+
+  /**
+   * El catálogo renombró el estilo de la variante (EstiloDeProductoRenombrado,
+   * in-transaction): el histórico sigue el nombre nuevo para que el recálculo
+   * de inventario lo cuente en la misma variante.
+   */
+  async renombrarEstilo(renombre: RenombreDeEstilo): Promise<void> {
+    await this.comprasRepository.renombrarEstilo(renombre);
   }
 }

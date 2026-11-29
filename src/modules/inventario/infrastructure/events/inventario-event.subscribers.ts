@@ -4,18 +4,18 @@ import type { EventBusPort } from '../../../../shared/application/ports/event-bu
 import { MovimientosService } from '../../application/movimientos.service';
 import { CompraCorregida, CompraRegistrada } from '../../../compras/public-api';
 import { PedidoConfirmado } from '../../../orders/public-api';
+import { EstiloDeProductoRenombrado } from '../../../products/public-api';
 import {
   VentaEliminada,
   VentaManualRegistrada,
   VentasDePedidoAnuladas,
 } from '../../../ventas/public-api';
 
-// Adaptador de entrada: hechos de pedidos, ventas y compras → movimientos de
-// stock. Todos `in-transaction`: si inventario rechaza (stock insuficiente),
+// Adaptador de entrada: hechos de pedidos, ventas, compras y catálogo →
+// movimientos de stock. Todos `in-transaction`: si inventario rechaza (stock insuficiente),
 // la operación que los originó se revierte.
 //
-// Todos los eventos traen el estilo (`''` = sin estilo, la fila base del
-// modelo).
+// Todos los eventos traen el estilo (`''` = sin estilo, solo accesorios).
 @Injectable()
 export class InventarioEventSubscribers implements OnModuleInit {
   constructor(
@@ -69,6 +69,11 @@ export class InventarioEventSubscribers implements OnModuleInit {
           filaCambio: correccion.filaCambio,
           identidadCambio: correccion.identidadCambio,
         }),
+      'in-transaction',
+    );
+    this.events.subscribe(
+      EstiloDeProductoRenombrado,
+      ({ renombre }) => this.movimientos.renombrarEstilo(renombre),
       'in-transaction',
     );
   }

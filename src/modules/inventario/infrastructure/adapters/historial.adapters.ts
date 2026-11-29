@@ -3,6 +3,7 @@ import type {
   CompraHistorica,
   HistorialComprasPort,
   HistorialVentasPort,
+  VentaHistorica,
 } from '../../application/ports/historial.port';
 import { ComprasFacade } from '../../../compras/public-api';
 import { VentasFacade } from '../../../ventas/public-api';
@@ -20,7 +21,7 @@ export class ComprasFacadeHistorial implements HistorialComprasPort {
 export class VentasFacadeHistorial implements HistorialVentasPort {
   constructor(private readonly ventas: VentasFacade) {}
 
-  modelosVendidos(): Promise<{ modelo: string }[]> {
+  modelosVendidos(): Promise<VentaHistorica[]> {
     return this.ventas.modelosVendidos();
   }
 }

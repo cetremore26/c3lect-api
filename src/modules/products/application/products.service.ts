@@ -4,8 +4,6 @@ import type { AuditLogPort } from '../../../shared/application/ports/audit-log.p
 import { NotFoundError } from '../../../shared/domain/domain-error';
 import {
   estaIncompleto,
-  ocultoPorAdminTrasCambio,
-  type ProductChanges,
   type Product,
   type ProductData,
   type ProductFilter,
@@ -79,27 +77,6 @@ export class ProductsService {
       'producto',
       product.id,
       `Producto creado: ${product.display}`,
-      userId,
-    );
-    return product;
-  }
-
-  async update(
-    id: string,
-    data: Omit<ProductChanges, 'ocultoPorAdmin'>,
-    userId?: string,
-  ) {
-    const actual = await this.findExisting(id);
-    const oculto = ocultoPorAdminTrasCambio(actual, data);
-    const product = await this.productsRepository.update(
-      id,
-      oculto === undefined ? data : { ...data, ocultoPorAdmin: oculto },
-    );
-    await this.audit.log(
-      'EDITAR',
-      'producto',
-      id,
-      `Producto editado: ${product.display}`,
       userId,
     );
     return product;

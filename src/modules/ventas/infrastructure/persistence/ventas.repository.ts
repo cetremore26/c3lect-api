@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaTransactionHost } from '../../../../shared/infrastructure/prisma/prisma-transaction.host';
 import {
   NuevaVenta,
+  RenombreDeEstilo,
   Venta,
   VentasRepositoryPort,
 } from '../../application/ports/ventas-repository.port';
@@ -58,7 +59,23 @@ export class VentasRepository implements VentasRepositoryPort {
     await this.db.client.historicalSale.deleteMany({ where: { orderId } });
   }
 
-  modelosVendidos(): Promise<{ modelo: string }[]> {
-    return this.db.client.historicalSale.findMany({ select: { modelo: true } });
+  modelosVendidos(): Promise<{ modelo: string; estilo: string | null }[]> {
+    return this.db.client.historicalSale.findMany({
+      select: { modelo: true, estilo: true },
+    });
+  }
+
+  async renombrarEstilo(r: RenombreDeEstilo): Promise<number> {
+    const { count } = await this.db.client.historicalSale.updateMany({
+      where: {
+        OR: [
+          { modelo: { equals: r.modelo, mode: 'insensitive' } },
+          { modelo: { equals: r.nombre, mode: 'insensitive' } },
+        ],
+        estilo: { equals: r.anterior, mode: 'insensitive' },
+      },
+      data: { estilo: r.nuevo },
+    });
+    return count;
   }
 }

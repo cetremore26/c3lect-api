@@ -16,6 +16,7 @@ function makeService() {
     remove: jest.fn(),
     removeByOrderId: jest.fn(),
     modelosVendidos: jest.fn(),
+    renombrarEstilo: jest.fn().mockResolvedValue(0),
   };
   const uow = fakeUnitOfWork();
   const events = fakeEventBus();
@@ -237,5 +238,21 @@ describe('VentasService.remove', () => {
       'user-1',
     );
     expect(result).toEqual({ mensaje: 'Venta eliminada correctamente' });
+  });
+});
+
+describe('VentasService.renombrarEstilo', () => {
+  it('delega el renombre de la variante al repositorio', async () => {
+    const { service, repository } = makeService();
+    const renombre = {
+      modelo: '8291',
+      nombre: 'Curren 8291',
+      anterior: 'Brown',
+      nuevo: 'Café',
+    };
+
+    await service.renombrarEstilo(renombre);
+
+    expect(repository.renombrarEstilo).toHaveBeenCalledWith(renombre);
   });
 });

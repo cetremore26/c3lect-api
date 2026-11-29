@@ -1,4 +1,6 @@
 // Vocabulario del catálogo, sin Prisma ni Nest.
+import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
+import { normalizarEstilo } from '../../../shared/domain/estilo.util';
 
 export interface ProductData {
   id: string;
@@ -59,6 +61,28 @@ export function ocultoPorAdminTrasCambio(
   if (cambios.disponible === undefined) return undefined;
   if (cambios.disponible === actual.disponible) return undefined;
   return !cambios.disponible;
+}
+
+/**
+ * El cambio de estilo de una variante que ya tenía uno, o null si no lo
+ * cambia (incluye escribirlo igual con otros espacios). Una variante con
+ * estilo no puede quedar sin él: inventario, compras y ventas la identifican
+ * por ese estilo.
+ */
+export function renombreDeEstilo(
+  actual: { estilo: string },
+  cambios: { estilo?: string },
+): { anterior: string; nuevo: string } | null {
+  if (cambios.estilo === undefined) return null;
+  const anterior = normalizarEstilo(actual.estilo);
+  const nuevo = normalizarEstilo(cambios.estilo);
+  if (anterior === '' || nuevo === anterior) return null;
+  if (nuevo === '') {
+    throw new BusinessRuleViolation(
+      'El estilo no puede quedar vacío: inventario, compras y ventas identifican esta variante por su estilo.',
+    );
+  }
+  return { anterior, nuevo };
 }
 
 /**
