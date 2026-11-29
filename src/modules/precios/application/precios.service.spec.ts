@@ -116,9 +116,12 @@ describe('PreciosService', () => {
       );
     });
 
-    it('sin estilo se rechaza sin escribir', async () => {
+    it('sin estilo (o "N/A") se rechaza sin escribir', async () => {
       await expect(
         service.create({ ...dto, estilo: ' ' }),
+      ).rejects.toBeInstanceOf(BusinessRuleViolation);
+      await expect(
+        service.create({ ...dto, estilo: 'N/A' }),
       ).rejects.toBeInstanceOf(BusinessRuleViolation);
       expect(repository.create).not.toHaveBeenCalled();
     });

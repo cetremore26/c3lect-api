@@ -26,7 +26,7 @@ export interface PrecioProductoData {
   precioCierre?: number | null;
 }
 
-/** Variante (modelo exacto, estilo) de la tabla de precios. */
+/** Variante (modelo, estilo) de la tabla de precios. */
 export interface VariantePrecio {
   modelo: string;
   estilo: string;
@@ -37,8 +37,8 @@ export interface PreciosRepositoryPort {
   findAll(): Promise<PrecioProducto[]>;
   findById(id: string): Promise<PrecioProducto | null>;
   /**
-   * Fila del modelo exacto cuyo estilo coincide recortado y sin distinguir
-   * mayúsculas (el índice único sí las distingue), o null.
+   * Fila del modelo y estilo, los dos recortados y sin distinguir mayúsculas
+   * (el índice único sí las distingue), o null.
    */
   findByModeloEstilo(
     modelo: string,

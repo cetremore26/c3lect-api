@@ -12,7 +12,7 @@ function makeFacade(filas: ReturnType<typeof precio>[]) {
       Promise.resolve(
         filas.find(
           (f) =>
-            f.modelo === modelo &&
+            f.modelo.toLowerCase() === modelo.trim().toLowerCase() &&
             f.estilo.toLowerCase() === estilo.trim().toLowerCase(),
         ) ?? null,
       ),
@@ -31,6 +31,18 @@ describe('PreciosFacade.costoTotal', () => {
     await expect(
       facade.costoTotal('9094 (Dama)', 'Silver Green', 55000),
     ).resolves.toBe(80028);
+  });
+
+  it('encuentra la variante aunque el modelo de la fila de inventario venga con otras mayusculas', async () => {
+    const { facade, repo } = makeFacade([precio('Silver Green', 80028)]);
+
+    await expect(
+      facade.costoTotal('9094 (DAMA)', 'silver green', 55000),
+    ).resolves.toBe(80028);
+    expect(repo.findByModeloEstilo).toHaveBeenCalledWith(
+      '9094 (DAMA)',
+      'silver green',
+    );
   });
 
   it('sin fila de la variante, usa la fila legada sin estilo del modelo', async () => {

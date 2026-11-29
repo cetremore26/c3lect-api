@@ -1,10 +1,13 @@
+import { normalizarEstilo } from '../../../shared/domain/estilo.util';
 import { deriveMarcaModeloFromProduct } from '../../../shared/domain/marca-modelo.util';
 import { elegirFila } from './inventario.util';
 
 // Qué productos del catálogo no encuentran su fila de inventario. Es el
-// mismo camino que sigue un pedido (orders → InventarioFacade.buscarPorModelo):
-// modelo derivado del producto, nombre completo como respaldo legado, y
-// elegirFila por estilo. Si no hay fila, una venta web no descuenta stock ni
+// mismo camino que sigue un pedido real: orders/application/order-lines.ts
+// (modelo con deriveMarcaModeloFromProduct, estilo normalizarEstilo || null)
+// → InventarioFacade.buscarPorModelo → InventarioRepository.filasDelModelo
+// (modelo sin distinguir mayúsculas, nombre completo como respaldo legado)
+// → elegirFila. GEMELO: si cambia ese camino, cambia esto. Si no hay fila, una venta web no descuenta stock ni
 // registra la venta.
 
 export interface ProductoDelCatalogo {
@@ -34,7 +37,7 @@ function filasDelModelo<T extends FilaParaConexion>(
   nombreCompletoLegado: string,
 ): T[] {
   const delModelo = (m: string) =>
-    filas.filter((f) => f.modelo.toLowerCase() === m.toLowerCase());
+    filas.filter((f) => f.modelo.toLowerCase() === m.trim().toLowerCase());
   const directas = delModelo(modelo);
   if (directas.length > 0 || modelo === nombreCompletoLegado) return directas;
   return delModelo(nombreCompletoLegado);
@@ -48,7 +51,7 @@ export function productosSinInventario(
     const { modelo } = deriveMarcaModeloFromProduct(p);
     const elegida = elegirFila(
       filasDelModelo(filas, modelo, p.nombre),
-      p.estilo,
+      normalizarEstilo(p.estilo) || null,
     );
     return elegida.tipo === 'fila' ? [] : [{ id: p.id, motivo: elegida.tipo }];
   });

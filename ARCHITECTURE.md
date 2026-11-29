@@ -170,8 +170,15 @@ estilo. **Todo lleva estilo, sin excepción de categoría.** Una fila con
 estilo `''` es un dato anterior a esta regla y hay que corregirlo; mientras
 exista, `elegirFila` la sigue usando para no frenar pedidos.
 
-- Toda compra (`exigirEstiloDeCompra`), venta manual (`exigirEstiloDeVenta`)
-  y producto del catálogo (`exigirEstiloDeProducto`) exige estilo.
+- Toda compra (`exigirEstiloDeCompra`), venta manual (`exigirEstiloDeVenta`),
+  producto del catálogo (`exigirEstiloDeProducto`) y precio exige estilo.
+  "N/A" no es un estilo: `normalizarEstilo` lo trata como vacío.
+- Modelo y estilo se comparan siempre recortados y sin distinguir
+  mayúsculas (`mismoModelo`, `mismoEstilo` en `shared/domain/estilo.util.ts`)
+  en inventario, precios, compras, ventas y el recálculo. Las ventas de un
+  pedido guardan marca, modelo y estilo de la fila de inventario que salió;
+  una venta cuyo modelo solo coincide con sus compras ignorando mayúsculas es
+  un problema del recálculo, no se suma en silencio.
 - Recalcular inventario (`InventarioService.seed`) calcula el stock de cada
   variante como lo comprado menos lo vendido de ese modelo y estilo. Si el
   histórico no cuadra (compras o ventas sin estilo, ventas de un estilo sin

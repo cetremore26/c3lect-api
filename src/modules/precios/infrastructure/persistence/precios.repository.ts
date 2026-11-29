@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { mismoEstilo } from '../../../../shared/domain/estilo.util';
+import {
+  mismoEstilo,
+  mismoModelo,
+} from '../../../../shared/domain/estilo.util';
 import { PrismaTransactionHost } from '../../../../shared/infrastructure/prisma/prisma-transaction.host';
 import {
   PrecioProducto,
@@ -26,8 +29,9 @@ export class PreciosRepository implements PreciosRepositoryPort {
     modelo: string,
     estilo: string,
   ): Promise<PrecioProducto | null> {
+    // Modelo recortado y sin distinguir mayúsculas, como inventario.
     const filas = await this.db.client.precioProducto.findMany({
-      where: { modelo },
+      where: { modelo: { equals: modelo.trim(), mode: 'insensitive' } },
       orderBy: { createdAt: 'asc' },
     });
     return filas.find((f) => mismoEstilo(f.estilo, estilo)) ?? null;
@@ -55,7 +59,9 @@ export class PreciosRepository implements PreciosRepositoryPort {
       .filter(
         (c) =>
           !activas.some(
-            (a) => a.modelo === c.modelo && mismoEstilo(a.estilo, c.estilo),
+            (a) =>
+              mismoModelo(a.modelo, c.modelo) &&
+              mismoEstilo(a.estilo, c.estilo),
           ),
       )
       .map((c) => c.id);

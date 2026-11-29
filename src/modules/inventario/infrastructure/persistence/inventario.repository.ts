@@ -4,6 +4,7 @@ import {
   normalizarEstilo,
 } from '../../../../shared/domain/estilo.util';
 import { PrismaTransactionHost } from '../../../../shared/infrastructure/prisma/prisma-transaction.host';
+import { planSeed } from '../../domain/inventario.util';
 import {
   IngresoData,
   InventarioItem,
@@ -151,28 +152,12 @@ export class InventarioRepository implements InventarioRepositoryPort {
       select: { id: true, modelo: true, estilo: true },
     });
 
-    // Primero se decide a qué fila existente va cada variante (la escrita
-    // igual antes que la que solo difiere en mayúsculas), luego se borran las
-    // sobrantes y al final se escribe: así renombrar 'black gold' a
-    // 'Black Gold' nunca choca con el índice único.
-    const usadas = new Set<string>();
-    const plan = filas.map((fila) => {
-      const candidatas = existentes.filter(
-        (e) =>
-          e.modelo === fila.modelo &&
-          !usadas.has(e.id) &&
-          mismoEstilo(e.estilo, fila.estilo),
-      );
-      const existente =
-        candidatas.find((e) => e.estilo === normalizarEstilo(fila.estilo)) ??
-        candidatas[0];
-      if (existente) usadas.add(existente.id);
-      return { fila, id: existente?.id ?? null };
-    });
+    // Primero se decide a qué fila existente va cada variante (planSeed),
+    // luego se borran las sobrantes y al final se escribe: así renombrar
+    // 'black gold' a 'Black Gold' nunca choca con el índice único.
+    const { destinos, sobrantes } = planSeed(existentes, filas);
+    const plan = filas.map((fila, i) => ({ fila, id: destinos[i] }));
 
-    const sobrantes = existentes
-      .filter((e) => !usadas.has(e.id))
-      .map((e) => e.id);
     if (sobrantes.length > 0) {
       await client.inventarioMaestro.deleteMany({
         where: { id: { in: sobrantes } },
@@ -188,7 +173,10 @@ export class InventarioRepository implements InventarioRepositoryPort {
         categoria: fila.categoria,
       };
       if (id) {
-        await client.inventarioMaestro.update({ where: { id }, data: datos });
+        await client.inventarioMaestro.update({
+          where: { id },
+          data: { modelo: fila.modelo, ...datos },
+        });
       } else {
         await client.inventarioMaestro.create({
           data: { modelo: fila.modelo, ...datos },
@@ -208,7 +196,7 @@ export class InventarioRepository implements InventarioRepositoryPort {
 
   private filasInsensitive(modelo: string): Promise<InventarioItem[]> {
     return this.db.client.inventarioMaestro.findMany({
-      where: { modelo: { equals: modelo, mode: 'insensitive' } },
+      where: { modelo: { equals: modelo.trim(), mode: 'insensitive' } },
       orderBy: [{ estilo: 'asc' }, { createdAt: 'asc' }],
     });
   }

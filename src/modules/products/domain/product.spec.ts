@@ -63,5 +63,8 @@ describe('exigirEstiloDeProducto', () => {
       'Indica el estilo del producto',
     );
     expect(() => exigirEstiloDeProducto('Negro')).not.toThrow();
+    expect(() => exigirEstiloDeProducto('N/A')).toThrow(
+      'Indica el estilo del producto',
+    );
   });
 });

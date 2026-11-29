@@ -14,6 +14,9 @@ describe('exigirEstiloDeVenta', () => {
       'Indica el estilo de la venta.',
     );
     expect(() => exigirEstiloDeVenta('Negro')).not.toThrow();
+    expect(() => exigirEstiloDeVenta('N/A')).toThrow(
+      'Indica el estilo de la venta.',
+    );
   });
 });
 

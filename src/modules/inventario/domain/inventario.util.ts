@@ -1,5 +1,7 @@
 import {
+  claveModelo,
   mismoEstilo,
+  mismoModelo,
   normalizarEstilo,
 } from '../../../shared/domain/estilo.util';
 
@@ -31,32 +33,53 @@ export interface VarianteRecalculada {
 }
 
 const claveVariante = (modelo: string, estilo: string | null) =>
-  JSON.stringify([modelo, normalizarEstilo(estilo).toLowerCase()]);
+  JSON.stringify([claveModelo(modelo), normalizarEstilo(estilo).toLowerCase()]);
 
 const etiqueta = (modelo: string, estilo: string | null) =>
-  `${modelo} (${normalizarEstilo(estilo)})`;
+  `${modelo.trim()} (${normalizarEstilo(estilo)})`;
+
+const plural = (n: number, uno: string, varios: string) =>
+  `${n} ${n === 1 ? uno : varios}`;
+
+/** Cuenta por clave conservando la primera escritura vista para el mensaje. */
+function contador() {
+  const conteo = new Map<string, { texto: string; n: number }>();
+  return {
+    sumar(clave: string, texto: string) {
+      const previo = conteo.get(clave);
+      if (previo) previo.n += 1;
+      else conteo.set(clave, { texto, n: 1 });
+    },
+    valores: () => [...conteo.values()],
+  };
+}
 
 /**
- * Stock de cada variante (modelo, estilo): lo comprado menos lo vendido. Las
+ * Stock de cada variante (modelo, estilo): lo comprado menos lo vendido. El
+ * modelo y el estilo se comparan recortados y sin distinguir mayúsculas. Las
  * compras llegan en orden cronológico; costo, marca y forma de escribir el
- * estilo son los de la compra más reciente de la variante. Toda venta
- * (incluso Uso Personal con precio 0) descuenta una unidad. Las ventas de
- * modelos sin ninguna compra se ignoran: no están rastreados.
+ * modelo y el estilo son los de la compra más reciente de la variante. Toda
+ * venta (incluso Uso Personal con precio 0) descuenta una unidad. Las ventas
+ * de modelos sin ninguna compra se ignoran: no están rastreados.
  *
- * Toda compra y toda venta llevan estilo. Si el histórico no es coherente
- * (algo sin estilo, ventas de un estilo sin compras, más vendidas que
- * compradas) devuelve `{ problemas }` y ninguna variante: el recálculo es
- * todo o nada.
+ * Toda compra y toda venta llevan estilo, y la venta escribe el modelo igual
+ * que alguna de sus compras. Si el histórico no es coherente (algo sin
+ * estilo, una venta con el modelo escrito distinto, ventas de un estilo sin
+ * compras, más vendidas que compradas) devuelve `{ problemas }` y ninguna
+ * variante: el recálculo es todo o nada.
  */
 export function recalcularVariantes(
   compras: CompraParaAgrupar[],
   ventas: VentaParaContar[],
 ): { variantes: VarianteRecalculada[] } | { problemas: string[] } {
   const variantes = new Map<string, VarianteRecalculada>();
+  /** Modelo (clave) → cómo lo escriben sus compras, recortado. */
+  const escrituras = new Map<string, Set<string>>();
   for (const c of compras) {
-    const clave = claveVariante(c.modelo, c.estilo);
+    const modelo = c.modelo.trim();
+    const clave = claveVariante(modelo, c.estilo);
     const v = variantes.get(clave) ?? {
-      modelo: c.modelo,
+      modelo,
       estilo: normalizarEstilo(c.estilo),
       marca: c.marca,
       comprados: 0,
@@ -68,58 +91,78 @@ export function recalcularVariantes(
     v.costoUnitario = c.costoUnitario;
     v.categoria = c.categoria;
     v.marca = c.marca ?? v.marca;
+    v.modelo = modelo;
     v.estilo = normalizarEstilo(c.estilo);
     variantes.set(clave, v);
+    const deEste = escrituras.get(claveModelo(modelo)) ?? new Set<string>();
+    deEste.add(modelo);
+    escrituras.set(claveModelo(modelo), deEste);
   }
 
-  const problemas: string[] = [];
-  const modelosConCompras = new Set(compras.map((c) => c.modelo));
-
-  const contar = (filas: { modelo: string; estilo: string | null }[]) => {
-    const porModelo = new Map<string, number>();
-    for (const f of filas) {
-      if (normalizarEstilo(f.estilo) !== '') continue;
-      porModelo.set(f.modelo, (porModelo.get(f.modelo) ?? 0) + 1);
+  const comprasSinEstilo = contador();
+  for (const c of compras) {
+    if (normalizarEstilo(c.estilo) === '') {
+      comprasSinEstilo.sumar(claveModelo(c.modelo), c.modelo.trim());
     }
-    return porModelo;
-  };
-  for (const [modelo, n] of contar(compras)) {
-    problemas.push(
-      `${modelo}: ${n} ${n === 1 ? 'compra' : 'compras'} sin estilo; toda compra debe indicar su estilo.`,
-    );
-  }
-  for (const [modelo, n] of contar(
-    ventas.filter((v) => modelosConCompras.has(v.modelo)),
-  )) {
-    problemas.push(
-      `${modelo}: ${n} ${n === 1 ? 'venta' : 'ventas'} sin estilo; toda venta debe indicar su estilo.`,
-    );
   }
 
-  const sinCompraDelEstilo = new Map<string, { e: string; n: number }>();
+  const ventasSinEstilo = contador();
+  const ventasModeloDistinto = new Map<
+    string,
+    { modelo: string; deCompras: string[]; n: number }
+  >();
+  const ventasSinCompraDelEstilo = contador();
   for (const venta of ventas) {
-    if (!modelosConCompras.has(venta.modelo)) continue;
-    if (normalizarEstilo(venta.estilo) === '') continue; // ya reportada
-    const clave = claveVariante(venta.modelo, venta.estilo);
-    const v = variantes.get(clave);
-    if (v) {
-      v.vendidos += 1;
-    } else {
-      const previo = sinCompraDelEstilo.get(clave);
+    const deEste = escrituras.get(claveModelo(venta.modelo));
+    if (!deEste) continue; // modelo sin compras: no rastreado
+    const modelo = venta.modelo.trim();
+    if (!deEste.has(modelo)) {
+      // Coincide con compras solo ignorando mayúsculas o espacios: no se
+      // suma en silencio, hay que corregir cómo quedó escrita la venta.
+      const previo = ventasModeloDistinto.get(venta.modelo);
       if (previo) previo.n += 1;
       else
-        sinCompraDelEstilo.set(clave, {
-          e: etiqueta(venta.modelo, venta.estilo),
+        ventasModeloDistinto.set(venta.modelo, {
+          modelo,
+          deCompras: [...deEste],
           n: 1,
         });
+      continue;
     }
-  }
-  for (const { e, n } of sinCompraDelEstilo.values()) {
-    problemas.push(
-      `${e}: ${n} ${n === 1 ? 'venta' : 'ventas'} de un estilo sin compras registradas.`,
-    );
+    if (normalizarEstilo(venta.estilo) === '') {
+      ventasSinEstilo.sumar(claveModelo(modelo), modelo);
+      continue;
+    }
+    const clave = claveVariante(modelo, venta.estilo);
+    const v = variantes.get(clave);
+    if (v) v.vendidos += 1;
+    else ventasSinCompraDelEstilo.sumar(clave, etiqueta(modelo, venta.estilo));
   }
 
+  const problemas: string[] = [
+    ...comprasSinEstilo
+      .valores()
+      .map(
+        ({ texto, n }) =>
+          `${texto}: ${plural(n, 'compra', 'compras')} sin estilo; toda compra debe indicar su estilo.`,
+      ),
+    ...ventasSinEstilo
+      .valores()
+      .map(
+        ({ texto, n }) =>
+          `${texto}: ${plural(n, 'venta', 'ventas')} sin estilo; toda venta debe indicar su estilo.`,
+      ),
+    ...[...ventasModeloDistinto.values()].map(
+      ({ modelo, deCompras, n }) =>
+        `${modelo}: ${plural(n, 'venta', 'ventas')} con el modelo escrito distinto al de sus compras (${deCompras.join(', ')}); corrige la venta.`,
+    ),
+    ...ventasSinCompraDelEstilo
+      .valores()
+      .map(
+        ({ texto, n }) =>
+          `${texto}: ${plural(n, 'venta', 'ventas')} de un estilo sin compras registradas.`,
+      ),
+  ];
   for (const v of variantes.values()) {
     if (v.vendidos > v.comprados) {
       problemas.push(
@@ -130,6 +173,42 @@ export function recalcularVariantes(
 
   if (problemas.length > 0) return { problemas };
   return { variantes: [...variantes.values()] };
+}
+
+/**
+ * Cómo dejar el inventario con exactamente `filas` (una por variante): a qué
+ * fila existente va cada una (mismo modelo y estilo, recortados y sin
+ * distinguir mayúsculas; primero la escrita igual) y qué filas sobran. Una
+ * fila sobra si su variante ya no tiene compras, incluido todo modelo sin
+ * compras. `destinos[i]` es el id existente para `filas[i]`, o null si hay
+ * que crearla.
+ */
+export function planSeed(
+  existentes: { id: string; modelo: string; estilo: string }[],
+  filas: { modelo: string; estilo: string }[],
+): { destinos: (string | null)[]; sobrantes: string[] } {
+  const usadas = new Set<string>();
+  const destinos = filas.map((fila) => {
+    const candidatas = existentes.filter(
+      (e) =>
+        !usadas.has(e.id) &&
+        mismoModelo(e.modelo, fila.modelo) &&
+        mismoEstilo(e.estilo, fila.estilo),
+    );
+    const existente =
+      candidatas.find(
+        (e) =>
+          e.modelo === fila.modelo &&
+          e.estilo === normalizarEstilo(fila.estilo),
+      ) ?? candidatas[0];
+    if (!existente) return null;
+    usadas.add(existente.id);
+    return existente.id;
+  });
+  return {
+    destinos,
+    sobrantes: existentes.filter((e) => !usadas.has(e.id)).map((e) => e.id),
+  };
 }
 
 export function capitalItem(stock: number, costoUnitario: number): number {

@@ -1,6 +1,7 @@
 import {
   capitalItem,
   elegirFila,
+  planSeed,
   recalcularVariantes,
 } from './inventario.util';
 
@@ -122,6 +123,116 @@ describe('recalcularVariantes', () => {
 
     expect(r).toEqual({
       problemas: ['8291 (Azul): 2 vendidas y solo 1 compradas.'],
+    });
+  });
+});
+
+describe('recalcularVariantes con mayusculas y espacios en el modelo', () => {
+  const compra = (modelo: string, estilo: string, cantidad: number) => ({
+    marca: 'Curren',
+    modelo,
+    estilo,
+    cantidad,
+    costoUnitario: 100,
+    categoria: 'Reloj',
+  });
+
+  it('agrupa compras del mismo modelo escrito con otras mayusculas o espacios', () => {
+    const r = recalcularVariantes(
+      [compra('9094 (Dama)', 'Silver', 1), compra(' 9094 (dama)', 'silver', 2)],
+      [{ modelo: '9094 (dama)', estilo: 'Silver' }],
+    );
+
+    expect(r).toEqual({
+      variantes: [
+        expect.objectContaining({
+          modelo: '9094 (dama)',
+          estilo: 'silver',
+          comprados: 3,
+          vendidos: 1,
+        }),
+      ],
+    });
+  });
+
+  it('una venta cuyo modelo solo coincide ignorando mayusculas se reporta, no se suma ni se ignora', () => {
+    const r = recalcularVariantes(
+      [compra('9094 (Dama)', 'Silver', 2)],
+      [
+        { modelo: '9094 (DAMA)', estilo: 'Silver' },
+        { modelo: '9094 (DAMA)', estilo: 'Silver' },
+      ],
+    );
+
+    expect(r).toEqual({
+      problemas: [
+        '9094 (DAMA): 2 ventas con el modelo escrito distinto al de sus compras (9094 (Dama)); corrige la venta.',
+      ],
+    });
+  });
+
+  it('una venta con espacios sobrantes en el modelo cuenta como el mismo modelo', () => {
+    const r = recalcularVariantes(
+      [compra('8291', 'Azul', 1)],
+      [{ modelo: '8291 ', estilo: 'Azul' }],
+    );
+
+    expect(r).toEqual({
+      variantes: [expect.objectContaining({ comprados: 1, vendidos: 1 })],
+    });
+  });
+
+  it('"N/A" cuenta como sin estilo', () => {
+    const r = recalcularVariantes(
+      [compra('Yara', 'N/A', 1)],
+      [{ modelo: 'Yara', estilo: 'n/a' }],
+    );
+
+    expect(r).toEqual({
+      problemas: [
+        'Yara: 1 compra sin estilo; toda compra debe indicar su estilo.',
+        'Yara: 1 venta sin estilo; toda venta debe indicar su estilo.',
+      ],
+    });
+  });
+});
+
+describe('planSeed', () => {
+  const fila = (id: string, modelo: string, estilo: string) => ({
+    id,
+    modelo,
+    estilo,
+  });
+
+  it('borra las filas de modelos sin compras y de estilos sin compras', () => {
+    const r = planSeed(
+      [
+        fila('a', '8291', 'Azul'),
+        fila('b', '8291', 'Café'),
+        fila('c', 'Sin compras', 'Negro'),
+      ],
+      [{ modelo: '8291', estilo: 'Azul' }],
+    );
+
+    expect(r).toEqual({ destinos: ['a'], sobrantes: ['b', 'c'] });
+  });
+
+  it('empareja modelo y estilo sin distinguir mayusculas ni espacios, prefiriendo la fila escrita igual', () => {
+    const r = planSeed(
+      [
+        fila('vieja', '9094 (dama)', 'silver'),
+        fila('igual', '9094 (Dama)', 'Silver'),
+      ],
+      [{ modelo: '9094 (Dama)', estilo: ' Silver ' }],
+    );
+
+    expect(r).toEqual({ destinos: ['igual'], sobrantes: ['vieja'] });
+  });
+
+  it('una variante sin fila se crea (destino null)', () => {
+    expect(planSeed([], [{ modelo: '8291', estilo: 'Azul' }])).toEqual({
+      destinos: [null],
+      sobrantes: [],
     });
   });
 });

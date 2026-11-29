@@ -67,7 +67,11 @@ export class SalidaPorPedidoRegistrada implements DomainEvent {
       orderId: string;
       cliente: string;
       celular: string | null;
-      /** `estilo` es el de la fila que salió, `null` sin estilo (lo guarda ventas). */
+      /**
+       * Marca, modelo y estilo son los de la fila de inventario que salió
+       * (estilo `null` si era una fila legada sin estilo): ventas los guarda
+       * así para que el recálculo cuente la venta en esa variante.
+       */
       lineas: (VarianteRef & {
         cantidad: number;
         precioUnitario: number;

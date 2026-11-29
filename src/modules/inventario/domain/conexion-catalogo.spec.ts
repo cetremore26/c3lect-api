@@ -72,4 +72,19 @@ describe('productosSinInventario', () => {
       ),
     ).toEqual([]);
   });
+
+  it('el modelo del producto con otras mayusculas o espacios conecta igual que en un pedido', () => {
+    expect(
+      productosSinInventario(
+        [producto('r-4', 'CURREN 8365 ', 'Black Silver', 'Curren')],
+        filas,
+      ),
+    ).toEqual([]);
+  });
+
+  it('un producto con estilo "N/A" va sin estilo, como en un pedido: falta el estilo si el modelo ya lo tiene', () => {
+    expect(
+      productosSinInventario([producto('r-5', 'Curren 8365', 'N/A')], filas),
+    ).toEqual([{ id: 'r-5', motivo: 'falta-estilo' }]);
+  });
 });

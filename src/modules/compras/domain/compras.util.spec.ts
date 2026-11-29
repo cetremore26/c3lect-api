@@ -14,6 +14,12 @@ describe('exigirEstiloDeCompra', () => {
     );
     expect(() => exigirEstiloDeCompra('Negro')).not.toThrow();
   });
+
+  it('"N/A" no es un estilo', () => {
+    expect(() => exigirEstiloDeCompra(' n/a ')).toThrow(
+      'Indica el estilo de la compra.',
+    );
+  });
 });
 
 describe('costoTotalCompra', () => {

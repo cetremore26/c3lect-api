@@ -1,7 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
 import {
-  mismoEstilo,
+  mismoModelo,
   normalizarEstilo,
 } from '../../../shared/domain/estilo.util';
 import {
@@ -23,6 +23,8 @@ interface CompraRef {
 // mano (público / cierre) ni el costo adicional ajustado por el admin.
 @Injectable()
 export class CostosSyncService {
+  private readonly logger = new Logger(CostosSyncService.name);
+
   constructor(
     @Inject(PRECIOS_REPOSITORY)
     private readonly precios: PreciosRepositoryPort,
@@ -37,10 +39,16 @@ export class CostosSyncService {
   }
 
   /**
-   * Compra corregida: actualiza el costo y, si cambió el modelo o el estilo,
-   * mueve la fila a la variante nueva. Si la variante nueva ya tiene fila,
-   * se actualiza esa y la anterior queda como estaba (puede tener otras
-   * compras).
+   * Compra corregida: la fila de la variante nueva queda con el costo de la
+   * compra. La fila de la variante anterior nunca se mueve ni se toca: puede
+   * tener otras compras y precios fijados a mano. Si queda sin compras y sin
+   * precios manuales, la borra el próximo recálculo de inventario.
+   *
+   * Si la variante nueva no tiene fila, nace copiando de la anterior el costo
+   * adicional (empaque y envío del mismo artículo, que el admin pudo ajustar).
+   * Los precios público y de cierre no se copian: son una decisión de venta
+   * de cada variante, y copiarlos la marcaría como fijada a mano sin que el
+   * admin la haya revisado.
    */
   async compraCorregida(c: {
     anterior: { modelo: string; estilo: string };
@@ -53,32 +61,28 @@ export class CostosSyncService {
       c.nueva.modelo,
       c.nueva.estilo,
     );
-    const varianteCambio =
-      c.anterior.modelo !== c.nueva.modelo ||
-      !mismoEstilo(c.anterior.estilo, c.nueva.estilo);
-    const existente =
-      destino ??
-      (varianteCambio
-        ? await this.precios.findByModeloEstilo(
-            c.anterior.modelo,
-            c.anterior.estilo,
-          )
-        : null);
-
-    if (existente) {
-      await this.precios.update(existente.id, {
+    if (destino) {
+      await this.precios.update(destino.id, {
         marca: c.nueva.marca,
-        modelo: c.nueva.modelo,
-        estilo: destino ? existente.estilo : normalizarEstilo(c.nueva.estilo),
         costoUnitario: c.nueva.costoUnitario,
         costoTotal: calcularCostoTotal(
           c.nueva.costoUnitario,
-          existente.costoAdicional,
+          destino.costoAdicional,
         ),
       });
-    } else {
-      await this.precios.create(this.filaNueva(c.nueva));
+      return;
     }
+
+    const anterior = await this.precios.findByModeloEstilo(
+      c.anterior.modelo,
+      c.anterior.estilo,
+    );
+    const costoAdicional = anterior?.costoAdicional ?? COSTO_ADICIONAL_DEFAULT;
+    await this.precios.create({
+      ...this.filaNueva(c.nueva),
+      costoAdicional,
+      costoTotal: calcularCostoTotal(c.nueva.costoUnitario, costoAdicional),
+    });
   }
 
   /**
@@ -123,9 +127,20 @@ export class CostosSyncService {
     anterior: string;
     nuevo: string;
   }): Promise<void> {
-    const fila = await this.precios.findByModeloEstilo(r.modelo, r.anterior);
-    if (!fila) return;
-    const destino = await this.precios.findByModeloEstilo(r.modelo, r.nuevo);
+    // Igual que inventario: el modelo derivado y, si no aparece, el nombre
+    // completo (filas legadas guardadas con el nombre como modelo).
+    const fila =
+      (await this.precios.findByModeloEstilo(r.modelo, r.anterior)) ??
+      (mismoModelo(r.modelo, r.nombre)
+        ? null
+        : await this.precios.findByModeloEstilo(r.nombre, r.anterior));
+    if (!fila) {
+      this.logger.warn(
+        `No se renombró el precio: sin fila de precios para "${r.nombre}" estilo "${r.anterior}" (renombre a "${r.nuevo}").`,
+      );
+      return;
+    }
+    const destino = await this.precios.findByModeloEstilo(fila.modelo, r.nuevo);
     if (destino && destino.id !== fila.id) {
       throw new BusinessRuleViolation(
         `${r.nombre} ya tiene precios del estilo ${r.nuevo}: no se puede renombrar ${r.anterior} a ese estilo.`,
