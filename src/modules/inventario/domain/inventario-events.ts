@@ -67,7 +67,7 @@ export class SalidaPorPedidoRegistrada implements DomainEvent {
       orderId: string;
       cliente: string;
       celular: string | null;
-      /** `estilo` es el del producto vendido (lo guarda ventas). */
+      /** `estilo` es el de la fila que salió, `null` sin estilo (lo guarda ventas). */
       lineas: (VarianteRef & {
         cantidad: number;
         precioUnitario: number;

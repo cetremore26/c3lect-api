@@ -80,10 +80,13 @@ export class MovimientosService {
         );
       }
 
+      // Ventas guarda el estilo de la fila que salió (la de un accesorio no
+      // lleva estilo aunque el producto sí): así el recálculo cuenta la
+      // venta en la misma variante que la compra.
       despachadas.push({
         marca: linea.marca,
         modelo: linea.modelo,
-        estilo: normalizarEstilo(linea.estilo) || null,
+        estilo: estiloDeFila(item),
         cantidad: linea.cantidad,
         precioUnitario: linea.precioUnitario,
         costoUnitario: item.costoUnitario,
@@ -122,6 +125,14 @@ export class MovimientosService {
   async salidaPorVentaManual(ref: VarianteRef): Promise<void> {
     const item = await this.filaParaSacar(ref, ref.modelo);
     if (!item) return; // modelo no rastreado: no se toca stock
+    // La venta manual se guarda con el estilo que escribió el admin: si cae
+    // en la fila sin estilo (un accesorio), ese estilo no existe en compras
+    // y el recálculo no la podría contar.
+    if (estiloDeFila(item) === null && normalizarEstilo(ref.estilo) !== '') {
+      throw new BusinessRuleViolation(
+        `${combineMarcaModelo(ref.marca, ref.modelo)} no lleva estilo: deja vacío el estilo de la venta.`,
+      );
+    }
 
     const restante = await this.inventario.descontar(item.id, 1);
     if (restante === null) {

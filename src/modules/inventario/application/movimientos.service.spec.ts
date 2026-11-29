@@ -413,16 +413,71 @@ describe('MovimientosService por estilo', () => {
     expect(silver.stock).toBe(1);
   });
 
-  it('venta con estilo sobre fila sin estilo agota con estilo null', async () => {
+  it('venta sin estilo de la ultima unidad de un modelo sin estilo agota con estilo null', async () => {
     const { service, events } = makeServiceConFilas([fila('', 1)]);
 
-    await service.salidaPorVentaManual({ ...curren, estilo: 'Negro' });
+    await service.salidaPorVentaManual({ ...curren, estilo: null });
 
     expect(events.of(StockAgotado)[0].ref).toEqual({
       ...curren,
       estilo: null,
       nombreProducto: null,
     });
+  });
+
+  it('venta manual con estilo de un modelo sin estilo (accesorio) se rechaza y no descuenta', async () => {
+    const { service, repo } = makeServiceConFilas([fila('', 1)]);
+
+    await expect(
+      service.salidaPorVentaManual({ ...curren, estilo: 'N/A' }),
+    ).rejects.toThrow(
+      new BusinessRuleViolation(
+        'Curren 8365 no lleva estilo: deja vacío el estilo de la venta.',
+      ),
+    );
+    expect(repo.descontar).not.toHaveBeenCalled();
+  });
+
+  it('pedido de un producto con estilo que sale de la fila sin estilo registra la venta sin estilo', async () => {
+    const { service, events } = makeServiceConFilas([fila('', 3)]);
+
+    await service.salidaPorPedido({
+      ...pedido,
+      lineas: [
+        {
+          ...pedido.lineas[0],
+          nombre: 'Curren 8365',
+          ...curren,
+          estilo: 'Negro',
+          cantidad: 1,
+        },
+      ],
+    });
+
+    expect(
+      events.of(SalidaPorPedidoRegistrada)[0].salida.lineas[0].estilo,
+    ).toBeNull();
+  });
+
+  it('pedido guarda el estilo como lo escribe la fila de inventario', async () => {
+    const { service, events } = makeServiceConFilas([fila('Black Gold', 3)]);
+
+    await service.salidaPorPedido({
+      ...pedido,
+      lineas: [
+        {
+          ...pedido.lineas[0],
+          nombre: 'Curren 8365',
+          ...curren,
+          estilo: 'black gold ',
+          cantidad: 1,
+        },
+      ],
+    });
+
+    expect(
+      events.of(SalidaPorPedidoRegistrada)[0].salida.lineas[0].estilo,
+    ).toBe('Black Gold');
   });
 
   it('venta sin estilo en modelo desglosado lanza "Indica el estilo de Curren 8365." y no descuenta', async () => {
