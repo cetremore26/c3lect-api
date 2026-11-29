@@ -161,7 +161,7 @@ describe('InventarioService.seed', () => {
     );
   });
 
-  it('publica InventarioRecalculado por modelo con el costo de la compra mas reciente', async () => {
+  it('publica InventarioRecalculado por variante con el costo de su compra mas reciente', async () => {
     const { service, repository, compras, ventas, uow, events } = makeService();
     compras.listar.mockResolvedValue([
       compra('8291', 'Azul', 1, 100),
@@ -176,8 +176,10 @@ describe('InventarioService.seed', () => {
       timeout: 15000,
     });
     expect(events.of(InventarioRecalculado)[0].recalculo).toEqual({
-      modelosActivos: ['8291'],
-      filas: [{ marca: 'Curren', modelo: '8291', costoUnitario: 120 }],
+      variantes: [
+        { marca: 'Curren', modelo: '8291', estilo: 'Azul', costoUnitario: 100 },
+        { marca: 'Curren', modelo: '8291', estilo: 'Café', costoUnitario: 120 },
+      ],
     });
   });
 });

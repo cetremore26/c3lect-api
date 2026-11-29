@@ -91,7 +91,7 @@ describe('planCompraUpdate', () => {
     expect(sinFecha.fecha).toBe(existente.fecha);
   });
 
-  it('cambiar el estilo marca filaCambio pero no identidadCambio ni precios', () => {
+  it('cambiar el estilo marca filaCambio y precios, pero no identidadCambio', () => {
     const plan = planCompraUpdate(
       { ...existente, estilo: 'Café' },
       { estilo: 'Gris' },
@@ -99,7 +99,7 @@ describe('planCompraUpdate', () => {
     expect(plan.estilo).toBe('Gris');
     expect(plan.filaCambio).toBe(true);
     expect(plan.identidadCambio).toBe(false);
-    expect(plan.actualizarPrecio).toBe(false);
+    expect(plan.actualizarPrecio).toBe(true);
   });
 
   it('el estilo se compara sin mayusculas ni espacios', () => {

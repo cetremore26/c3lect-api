@@ -57,7 +57,7 @@ export interface CompraUpdatePlan {
   filaCambio: boolean;
   /** Cambió marca y/o modelo — hay que renombrar (o crear) el Product asociado. */
   identidadCambio: boolean;
-  /** Si hay que tocar PrecioProducto: cambió el costo, o cambió a qué modelo pertenece. */
+  /** Si hay que tocar PrecioProducto: cambió el costo, o cambió a qué variante (modelo, estilo) pertenece. */
   actualizarPrecio: boolean;
 }
 
@@ -93,6 +93,7 @@ export function planCompraUpdate(
     categoria,
     filaCambio,
     identidadCambio,
-    actualizarPrecio: dto.costoUnitario !== undefined || identidadCambio,
+    actualizarPrecio:
+      dto.costoUnitario !== undefined || identidadCambio || filaCambio,
   };
 }

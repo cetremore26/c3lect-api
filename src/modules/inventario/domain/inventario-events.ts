@@ -84,9 +84,11 @@ export class InventarioRecalculado implements DomainEvent {
 
   constructor(
     readonly recalculo: {
-      modelosActivos: string[];
-      /** Precios calcula su costo total a partir del costo unitario. */
-      filas: (ModeloRef & { costoUnitario: number })[];
+      /**
+       * Una por variante (modelo, estilo) con compras, con el costo de su
+       * compra más reciente: precios calcula su costo total a partir de él.
+       */
+      variantes: (ModeloRef & { estilo: string; costoUnitario: number })[];
     },
   ) {}
 }

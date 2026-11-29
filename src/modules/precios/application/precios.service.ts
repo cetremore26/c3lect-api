@@ -1,7 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AUDIT_LOG } from '../../../shared/application/ports/audit-log.port';
 import type { AuditLogPort } from '../../../shared/application/ports/audit-log.port';
-import { NotFoundError } from '../../../shared/domain/domain-error';
+import {
+  BusinessRuleViolation,
+  ConflictError,
+  NotFoundError,
+} from '../../../shared/domain/domain-error';
+import { normalizarEstilo } from '../../../shared/domain/estilo.util';
 import { combineMarcaModelo } from '../../../shared/domain/marca-modelo.util';
 import {
   calcularCostoTotal,
@@ -16,6 +21,8 @@ import type { PreciosRepositoryPort } from './ports/precios-repository.port';
 export interface CreatePrecioCommand {
   marca: string;
   modelo: string;
+  /** Estilo de la variante: cada (modelo, estilo) tiene su propia fila. */
+  estilo: string;
   costoUnitario: number;
   /** Si no se indica, se usa COSTO_ADICIONAL_DEFAULT. */
   costoAdicional?: number;
@@ -52,11 +59,22 @@ export class PreciosService {
   }
 
   async create(cmd: CreatePrecioCommand, userId?: string) {
+    const estilo = normalizarEstilo(cmd.estilo);
+    if (estilo === '') {
+      throw new BusinessRuleViolation('Indica el estilo del precio.');
+    }
+    const nombre = combineMarcaModelo(cmd.marca, cmd.modelo);
+    if (await this.preciosRepository.findByModeloEstilo(cmd.modelo, estilo)) {
+      throw new ConflictError(
+        `${nombre} (${estilo}) ya está en la tabla de precios.`,
+      );
+    }
     const costoAdicional = cmd.costoAdicional ?? COSTO_ADICIONAL_DEFAULT;
     const costoTotal = calcularCostoTotal(cmd.costoUnitario, costoAdicional);
     const precio = await this.preciosRepository.create({
       marca: cmd.marca,
       modelo: cmd.modelo,
+      estilo,
       costoUnitario: cmd.costoUnitario,
       costoAdicional,
       costoTotal,
@@ -65,7 +83,8 @@ export class PreciosService {
     });
     if (cmd.precioPublico != null) {
       await this.catalog.actualizarPrecioPublico(
-        combineMarcaModelo(cmd.marca, cmd.modelo),
+        nombre,
+        estilo,
         cmd.precioPublico,
       );
     }
@@ -74,7 +93,7 @@ export class PreciosService {
       'CREAR',
       'precio',
       precio.id,
-      `Producto agregado a tabla de precios: ${combineMarcaModelo(cmd.marca, cmd.modelo)}`,
+      `Producto agregado a tabla de precios: ${nombre} (${estilo})`,
       userId,
     );
 
@@ -102,9 +121,11 @@ export class PreciosService {
           : existing.precioCierre,
     });
 
+    const nombre = combineMarcaModelo(existing.marca, existing.modelo);
     if (cmd.precioPublico != null) {
       await this.catalog.actualizarPrecioPublico(
-        combineMarcaModelo(existing.marca, existing.modelo),
+        nombre,
+        existing.estilo,
         cmd.precioPublico,
       );
     }
@@ -113,7 +134,7 @@ export class PreciosService {
       'EDITAR',
       'precio',
       id,
-      `Precios editados: ${combineMarcaModelo(existing.marca, existing.modelo)}`,
+      `Precios editados: ${nombre}${existing.estilo ? ` (${existing.estilo})` : ''}`,
       userId,
     );
 

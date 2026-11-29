@@ -28,9 +28,9 @@ export interface SalidaDePedido {
 // Ventas que nacen de un pedido de la plataforma: una fila por unidad
 // (fuente "Plataforma"), igual que el registro manual. Se asume pago completo:
 // o ya aprobó MercadoPago, o el admin confirma a mano tras cobrar contra
-// entrega. El costo de cada unidad es el costo total de la página de precios,
-// el mismo que precarga la venta manual: así la ganancia descuenta también
-// empaque y envío.
+// entrega. El costo de cada unidad es el costo total de su variante (modelo y
+// estilo de la fila que salió) en la página de precios, el mismo que precarga
+// la venta manual: así la ganancia descuenta también empaque y envío.
 @Injectable()
 export class VentasDePedidoService {
   constructor(
@@ -44,7 +44,7 @@ export class VentasDePedidoService {
     const fecha = diaDeNegocioComoFecha();
     const costos = await Promise.all(
       salida.lineas.map((linea) =>
-        this.costos.costoTotal(linea.modelo, linea.costoUnitario),
+        this.costos.costoTotal(linea.modelo, linea.estilo, linea.costoUnitario),
       ),
     );
     const filas = salida.lineas.flatMap((linea, i) => {

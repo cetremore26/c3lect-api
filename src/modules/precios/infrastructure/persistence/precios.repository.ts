@@ -1,9 +1,11 @@
 import { Injectable } from '@nestjs/common';
+import { mismoEstilo } from '../../../../shared/domain/estilo.util';
 import { PrismaTransactionHost } from '../../../../shared/infrastructure/prisma/prisma-transaction.host';
 import {
   PrecioProducto,
   PrecioProductoData,
   PreciosRepositoryPort,
+  VariantePrecio,
 } from '../../application/ports/precios-repository.port';
 
 @Injectable()
@@ -12,7 +14,7 @@ export class PreciosRepository implements PreciosRepositoryPort {
 
   findAll(): Promise<PrecioProducto[]> {
     return this.db.client.precioProducto.findMany({
-      orderBy: { modelo: 'asc' },
+      orderBy: [{ modelo: 'asc' }, { estilo: 'asc' }],
     });
   }
 
@@ -20,8 +22,15 @@ export class PreciosRepository implements PreciosRepositoryPort {
     return this.db.client.precioProducto.findUnique({ where: { id } });
   }
 
-  findByModelo(modelo: string): Promise<PrecioProducto | null> {
-    return this.db.client.precioProducto.findUnique({ where: { modelo } });
+  async findByModeloEstilo(
+    modelo: string,
+    estilo: string,
+  ): Promise<PrecioProducto | null> {
+    const filas = await this.db.client.precioProducto.findMany({
+      where: { modelo },
+      orderBy: { createdAt: 'asc' },
+    });
+    return filas.find((f) => mismoEstilo(f.estilo, estilo)) ?? null;
   }
 
   create(data: PrecioProductoData): Promise<PrecioProducto> {
@@ -36,14 +45,23 @@ export class PreciosRepository implements PreciosRepositoryPort {
   }
 
   async borrarHuerfanosSinPrecioManual(
-    modelosActivos: string[],
+    activas: VariantePrecio[],
   ): Promise<void> {
+    const candidatas = await this.db.client.precioProducto.findMany({
+      where: { precioPublico: null, precioCierre: null },
+      select: { id: true, modelo: true, estilo: true },
+    });
+    const huerfanas = candidatas
+      .filter(
+        (c) =>
+          !activas.some(
+            (a) => a.modelo === c.modelo && mismoEstilo(a.estilo, c.estilo),
+          ),
+      )
+      .map((c) => c.id);
+    if (huerfanas.length === 0) return;
     await this.db.client.precioProducto.deleteMany({
-      where: {
-        modelo: { notIn: modelosActivos },
-        precioPublico: null,
-        precioCierre: null,
-      },
+      where: { id: { in: huerfanas } },
     });
   }
 }

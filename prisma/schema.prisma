@@ -273,7 +273,8 @@ model InventarioMaestro {
 model PrecioProducto {
   id             String   @id @default(uuid())
   marca          String?
-  modelo         String   @unique
+  modelo         String
+  estilo         String   @default("")
   costoUnitario  Int      @default(0) @map("costo_unitario")
   costoAdicional Int      @default(25028) @map("costo_adicional")
   costoTotal     Int      @default(0) @map("costo_total")
@@ -282,6 +283,7 @@ model PrecioProducto {
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
+  @@unique([modelo, estilo])
   @@map("calculo_precios")
 }
 

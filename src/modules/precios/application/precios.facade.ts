@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { normalizarEstilo } from '../../../shared/domain/estilo.util';
 import {
   calcularCostoTotal,
   COSTO_ADICIONAL_DEFAULT,
@@ -16,13 +17,23 @@ export class PreciosFacade {
   ) {}
 
   /**
-   * Costo total de una unidad del modelo: el de la página de precios (costo
-   * unitario + costo adicional fijado). Si el modelo aún no tiene fila, el
-   * costo unitario dado más el costo adicional por defecto, que es la fila
-   * que precios le crearía.
+   * Costo total de una unidad de la variante (modelo, estilo): el de la
+   * página de precios (costo unitario + costo adicional fijado). Si la
+   * variante no tiene fila, el de la fila sin estilo del modelo (dato
+   * anterior a los precios por estilo); si tampoco, el costo unitario dado
+   * más el costo adicional por defecto, que es la fila que precios le
+   * crearía.
    */
-  async costoTotal(modelo: string, costoUnitario: number): Promise<number> {
-    const precio = await this.precios.findByModelo(modelo);
+  async costoTotal(
+    modelo: string,
+    estilo: string | null,
+    costoUnitario: number,
+  ): Promise<number> {
+    const precio =
+      (await this.precios.findByModeloEstilo(modelo, estilo ?? '')) ??
+      (normalizarEstilo(estilo) !== ''
+        ? await this.precios.findByModeloEstilo(modelo, '')
+        : null);
     return (
       precio?.costoTotal ??
       calcularCostoTotal(costoUnitario, COSTO_ADICIONAL_DEFAULT)

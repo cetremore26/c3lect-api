@@ -6,7 +6,11 @@ import { CatalogFacade } from '../../../products/public-api';
 export class CatalogPriceAdapter implements CatalogPricePort {
   constructor(private readonly catalog: CatalogFacade) {}
 
-  actualizarPrecioPublico(nombreCompleto: string, precio: number) {
-    return this.catalog.actualizarPrecioPublico(nombreCompleto, precio);
+  actualizarPrecioPublico(
+    nombreCompleto: string,
+    estilo: string,
+    precio: number,
+  ) {
+    return this.catalog.actualizarPrecioPublico(nombreCompleto, estilo, precio);
   }
 }

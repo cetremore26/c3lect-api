@@ -197,7 +197,7 @@ describe('ComprasService.update', () => {
     });
   });
 
-  it('un cambio solo de estilo publica filaCambio sin identidadCambio', async () => {
+  it('un cambio solo de estilo publica filaCambio y actualizarPrecio sin identidadCambio', async () => {
     const { service, repository, events } = makeService();
     repository.findById.mockResolvedValue({ ...existente, estilo: 'Café' });
     repository.update.mockResolvedValue({ id: 'compra-1' });
@@ -209,7 +209,8 @@ describe('ComprasService.update', () => {
     expect(evento.correccion.nueva.estilo).toBe('Gris');
     expect(evento.correccion.filaCambio).toBe(true);
     expect(evento.correccion.identidadCambio).toBe(false);
-    expect(evento.correccion.actualizarPrecio).toBe(false);
+    // Los precios son por (modelo, estilo): la fila de precios se mueve.
+    expect(evento.correccion.actualizarPrecio).toBe(true);
   });
 
   it('pasa estiloExistente normalizado en la compra nueva de CompraCorregida', async () => {

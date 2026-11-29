@@ -18,13 +18,6 @@ export interface VentaParaContar {
   estilo: string | null;
 }
 
-export interface ModeloAgrupado {
-  marca: string | null;
-  cantidad: number;
-  costoUnitario: number;
-  categoria: string;
-}
-
 /** Stock de una variante (modelo, estilo) según compras y ventas históricas. */
 export interface VarianteRecalculada {
   modelo: string;
@@ -35,31 +28,6 @@ export interface VarianteRecalculada {
   vendidos: number;
   costoUnitario: number;
   categoria: string;
-}
-
-// Agrupar compras por modelo. NOTA: mientras la llave de InventarioMaestro no incluya la
-// marca (hoy es @@unique([modelo, estilo]), hasta que el backfill de marca esté completo),
-// dos marcas distintas con el mismo modelo corto todavía colisionan en una sola fila —
-// riesgo aceptado y documentado para esta ventana de transición.
-// Las compras llegan en orden cronológico: la última gana costo y marca.
-export function agruparComprasPorModelo(
-  compras: Omit<CompraParaAgrupar, 'estilo'>[],
-): Record<string, ModeloAgrupado> {
-  const porModelo: Record<string, ModeloAgrupado> = {};
-  for (const c of compras) {
-    if (!porModelo[c.modelo]) {
-      porModelo[c.modelo] = {
-        marca: c.marca,
-        cantidad: 0,
-        costoUnitario: c.costoUnitario,
-        categoria: c.categoria,
-      };
-    }
-    porModelo[c.modelo].cantidad += c.cantidad;
-    porModelo[c.modelo].costoUnitario = c.costoUnitario; // usa el más reciente
-    porModelo[c.modelo].marca = c.marca ?? porModelo[c.modelo].marca; // usa la más reciente no nula
-  }
-  return porModelo;
 }
 
 const claveVariante = (modelo: string, estilo: string | null) =>

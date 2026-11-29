@@ -7,11 +7,7 @@ import { UNIT_OF_WORK } from '../../../shared/application/ports/unit-of-work.por
 import type { UnitOfWorkPort } from '../../../shared/application/ports/unit-of-work.port';
 import { InventarioRecalculado } from '../domain/inventario-events';
 import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
-import {
-  agruparComprasPorModelo,
-  capitalItem,
-  recalcularVariantes,
-} from '../domain/inventario.util';
+import { capitalItem, recalcularVariantes } from '../domain/inventario.util';
 import { HISTORIAL_COMPRAS, HISTORIAL_VENTAS } from './ports/historial.port';
 import type {
   HistorialComprasPort,
@@ -74,10 +70,7 @@ export class InventarioService {
       costoUnitario: v.costoUnitario,
       categoria: v.categoria,
     }));
-    // Precios es por modelo: su costo es el de la compra más reciente del
-    // modelo, sea del estilo que sea.
-    const porModelo = agruparComprasPorModelo(compras);
-    const modelosActivos = Object.keys(porModelo);
+    const modelos = [...new Set(filas.map((f) => f.modelo))];
 
     // Inventario y la tabla de precios deben quedar sincronizados: la
     // escritura de inventario y la reacción de precios a InventarioRecalculado
@@ -87,11 +80,11 @@ export class InventarioService {
         const count = await this.inventarioRepository.applySeed(filas);
         await this.events.publish(
           new InventarioRecalculado({
-            modelosActivos,
-            filas: modelosActivos.map((modelo) => ({
-              marca: porModelo[modelo].marca,
-              modelo,
-              costoUnitario: porModelo[modelo].costoUnitario,
+            variantes: resultado.variantes.map((v) => ({
+              marca: v.marca,
+              modelo: v.modelo,
+              estilo: v.estilo,
+              costoUnitario: v.costoUnitario,
             })),
           }),
         );
@@ -104,10 +97,10 @@ export class InventarioService {
       'RECALCULAR',
       'inventario',
       'seed',
-      `Inventario recalculado desde compras/ventas históricas: ${upsertados} variante(s) de ${modelosActivos.length} modelo(s)`,
+      `Inventario recalculado desde compras/ventas históricas: ${upsertados} variante(s) de ${modelos.length} modelo(s)`,
       userId,
     );
 
-    return { seeded: upsertados, modelos: modelosActivos };
+    return { seeded: upsertados, modelos };
   }
 }
