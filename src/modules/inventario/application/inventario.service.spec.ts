@@ -14,6 +14,7 @@ function makeService() {
   const uow = fakeUnitOfWork();
   const events = fakeEventBus();
   const audit = { log: jest.fn().mockResolvedValue(undefined) };
+  const catalogo = { variantes: jest.fn().mockResolvedValue([]) };
   const service = new InventarioService(
     repository as any,
     compras,
@@ -21,8 +22,18 @@ function makeService() {
     uow,
     events,
     audit,
+    catalogo,
   );
-  return { service, repository, compras, ventas, uow, events, audit };
+  return {
+    service,
+    repository,
+    compras,
+    ventas,
+    uow,
+    events,
+    audit,
+    catalogo,
+  };
 }
 
 describe('InventarioService.findAll', () => {
@@ -181,5 +192,29 @@ describe('InventarioService.seed', () => {
         { marca: 'Curren', modelo: '8291', estilo: 'Café', costoUnitario: 120 },
       ],
     });
+  });
+});
+
+describe('InventarioService.productosSinConectar', () => {
+  it('cruza las variantes del catalogo con las filas de inventario', async () => {
+    const { service, repository, catalogo } = makeService();
+    catalogo.variantes.mockResolvedValue([
+      {
+        id: 'r-ok',
+        nombre: 'Curren 8365',
+        marca: 'Curren',
+        estilo: 'Black Gold',
+      },
+      { id: 'r-rojo', nombre: 'Curren 8365', marca: 'Curren', estilo: 'Rojo' },
+      { id: 'p-x', nombre: 'Lattafa X', marca: 'Lattafa', estilo: 'Dulce' },
+    ]);
+    repository.findAll.mockResolvedValue([
+      { id: '1', modelo: '8365', estilo: 'Black Gold', stock: 1 },
+    ]);
+
+    await expect(service.productosSinConectar()).resolves.toEqual([
+      { id: 'r-rojo', motivo: 'falta-estilo' },
+      { id: 'p-x', motivo: 'no-rastreado' },
+    ]);
   });
 });

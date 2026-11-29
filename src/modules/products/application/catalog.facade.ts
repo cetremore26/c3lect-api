@@ -34,4 +34,17 @@ export class CatalogFacade {
   marcas(): Promise<string[]> {
     return this.products.findMarcas();
   }
+
+  /** Todas las variantes del catálogo (publicadas o no), con su identidad. */
+  async variantes(): Promise<
+    { id: string; nombre: string; marca: string | null; estilo: string }[]
+  > {
+    const productos = await this.products.findAll({}, {});
+    return productos.map((p) => ({
+      id: p.id,
+      nombre: p.nombre,
+      marca: p.marca,
+      estilo: p.estilo,
+    }));
+  }
 }

@@ -22,6 +22,20 @@ export class InventarioController {
     return this.inventarioService.findAll();
   }
 
+  @Get('productos-sin-conectar')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Productos del catálogo sin fila de inventario para su modelo y estilo (ADMIN)',
+    description:
+      'motivo: no-rastreado (el modelo no está en inventario: una venta web no descuenta stock ni registra la venta) o falta-estilo (el modelo está, pero no ese estilo: el pedido se rechaza por falta de stock).',
+  })
+  productosSinConectar() {
+    return this.inventarioService.productosSinConectar();
+  }
+
   @Get('stock')
   @ApiOperation({
     summary:

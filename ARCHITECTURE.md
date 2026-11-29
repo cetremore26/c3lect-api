@@ -184,6 +184,12 @@ exista, `elegirFila` la sigue usando para no frenar pedidos.
   renombran su fila, y compras y ventas su histórico. Si el modelo ya tiene
   fila del estilo nuevo, o si otro producto del mismo nombre ya lo usa, se
   rechaza y no cambia nada.
+- `GET /inventario/productos-sin-conectar` (admin) lista los productos del
+  catálogo sin fila de inventario para su modelo y estilo, por el mismo
+  camino que un pedido (`conexion-catalogo.ts`). Inventario lee el catálogo
+  por el puerto `CATALOGO_PRODUCTOS` (`CatalogFacade.variantes`) y no al
+  revés: products → inventario cerraría el ciclo
+  inventario → ventas → precios → products.
 
 ## Consultas vs. efectos entre contextos
 

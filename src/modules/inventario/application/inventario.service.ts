@@ -7,7 +7,10 @@ import { UNIT_OF_WORK } from '../../../shared/application/ports/unit-of-work.por
 import type { UnitOfWorkPort } from '../../../shared/application/ports/unit-of-work.port';
 import { InventarioRecalculado } from '../domain/inventario-events';
 import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
+import { productosSinInventario } from '../domain/conexion-catalogo';
 import { capitalItem, recalcularVariantes } from '../domain/inventario.util';
+import { CATALOGO_PRODUCTOS } from './ports/catalogo.port';
+import type { CatalogoProductosPort } from './ports/catalogo.port';
 import { HISTORIAL_COMPRAS, HISTORIAL_VENTAS } from './ports/historial.port';
 import type {
   HistorialComprasPort,
@@ -29,6 +32,8 @@ export class InventarioService {
     @Inject(UNIT_OF_WORK) private readonly uow: UnitOfWorkPort,
     @Inject(EVENT_BUS) private readonly events: EventBusPort,
     @Inject(AUDIT_LOG) private readonly audit: AuditLogPort,
+    @Inject(CATALOGO_PRODUCTOS)
+    private readonly catalogo: CatalogoProductosPort,
   ) {}
 
   async findAll() {
@@ -41,6 +46,19 @@ export class InventarioService {
 
   stockPublico() {
     return this.inventarioRepository.findStockPublico();
+  }
+
+  /**
+   * Productos del catálogo sin fila de inventario para su modelo y estilo:
+   * una venta web de ellos no descontaría stock ni registraría la venta (o
+   * se rechazaría por falta de stock del estilo).
+   */
+  async productosSinConectar() {
+    const [productos, filas] = await Promise.all([
+      this.catalogo.variantes(),
+      this.inventarioRepository.findAll(),
+    ]);
+    return productosSinInventario(productos, filas);
   }
 
   /**
