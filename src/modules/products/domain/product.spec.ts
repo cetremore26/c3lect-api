@@ -1,4 +1,8 @@
-import { ocultoPorAdminTrasCambio, renombreDeEstilo } from './product';
+import {
+  exigirEstiloDeProducto,
+  ocultoPorAdminTrasCambio,
+  renombreDeEstilo,
+} from './product';
 
 describe('ocultoPorAdminTrasCambio', () => {
   it('deshabilitar a mano lo marca oculto', () =>
@@ -45,7 +49,19 @@ describe('renombreDeEstilo', () => {
 
   it('no deja una variante con estilo sin estilo', () => {
     expect(() => renombreDeEstilo({ estilo: 'Café' }, { estilo: ' ' })).toThrow(
-      'El estilo no puede quedar vacío',
+      'Indica el estilo del producto',
     );
+    expect(() => renombreDeEstilo({ estilo: '' }, { estilo: '' })).toThrow(
+      'Indica el estilo del producto',
+    );
+  });
+});
+
+describe('exigirEstiloDeProducto', () => {
+  it('todo producto lleva estilo, también los accesorios', () => {
+    expect(() => exigirEstiloDeProducto(' ')).toThrow(
+      'Indica el estilo del producto',
+    );
+    expect(() => exigirEstiloDeProducto('Negro')).not.toThrow();
   });
 });

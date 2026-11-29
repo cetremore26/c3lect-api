@@ -187,10 +187,11 @@ describe('MovimientosService.revertirSalidaPorPedido', () => {
 });
 
 describe('MovimientosService ventas manuales', () => {
-  const ref = { marca: 'Rolex', modelo: 'Submariner', estilo: null };
+  const ref = { marca: 'Rolex', modelo: 'Submariner', estilo: 'Negro' };
+  const negro = { ...submariner, estilo: 'Negro' };
 
   it('una venta manual descuenta 1 unidad del modelo', async () => {
-    const { service, repo } = makeService();
+    const { service, repo } = makeService(negro);
 
     await service.salidaPorVentaManual(ref);
 
@@ -198,7 +199,7 @@ describe('MovimientosService ventas manuales', () => {
   });
 
   it('sin stock, la venta manual se rechaza con el nombre "marca modelo"', async () => {
-    const { service, repo } = makeService();
+    const { service, repo } = makeService(negro);
     repo.descontar.mockResolvedValue(null);
 
     await expect(service.salidaPorVentaManual(ref)).rejects.toThrow(
@@ -214,7 +215,7 @@ describe('MovimientosService ventas manuales', () => {
   });
 
   it('si queda stock, no cambia la disponibilidad del catalogo', async () => {
-    const { service, events } = makeService();
+    const { service, events } = makeService(negro);
 
     await service.salidaPorVentaManual(ref);
 
@@ -222,7 +223,7 @@ describe('MovimientosService ventas manuales', () => {
   });
 
   it('al borrar la venta devuelve la unidad y, con stock positivo, avisa StockRepuesto', async () => {
-    const { service, repo, events } = makeService();
+    const { service, repo, events } = makeService(negro);
 
     await service.revertirVentaManual(ref);
 
@@ -234,11 +235,11 @@ describe('MovimientosService ventas manuales', () => {
   });
 
   it('revertirVentaManual busca sin distinguir mayúsculas e incrementa por id', async () => {
-    const { service, repo, events } = makeService();
+    const { service, repo, events } = makeService(negro);
     await service.revertirVentaManual({
       marca: 'Rolex',
       modelo: 'submariner',
-      estilo: null,
+      estilo: 'negro',
     });
     expect(repo.filasDelModelo).toHaveBeenCalledWith(
       'submariner',
@@ -413,32 +414,20 @@ describe('MovimientosService por estilo', () => {
     expect(silver.stock).toBe(1);
   });
 
-  it('venta sin estilo de la ultima unidad de un modelo sin estilo agota con estilo null', async () => {
-    const { service, events } = makeServiceConFilas([fila('', 1)]);
-
-    await service.salidaPorVentaManual({ ...curren, estilo: null });
-
-    expect(events.of(StockAgotado)[0].ref).toEqual({
-      ...curren,
-      estilo: null,
-      nombreProducto: null,
-    });
-  });
-
-  it('venta manual con estilo de un modelo sin estilo (accesorio) se rechaza y no descuenta', async () => {
+  it('venta manual de un modelo con stock sin estilo (dato legado) se rechaza y no descuenta', async () => {
     const { service, repo } = makeServiceConFilas([fila('', 1)]);
 
     await expect(
-      service.salidaPorVentaManual({ ...curren, estilo: 'N/A' }),
+      service.salidaPorVentaManual({ ...curren, estilo: 'Negro' }),
     ).rejects.toThrow(
       new BusinessRuleViolation(
-        'Curren 8365 no lleva estilo: deja vacío el estilo de la venta.',
+        'Curren 8365 tiene stock sin estilo en inventario: corrige su estilo antes de venderlo.',
       ),
     );
     expect(repo.descontar).not.toHaveBeenCalled();
   });
 
-  it('pedido de un producto con estilo que sale de la fila sin estilo registra la venta sin estilo', async () => {
+  it('pedido que sale de una fila legada sin estilo registra la venta sin estilo', async () => {
     const { service, events } = makeServiceConFilas([fila('', 3)]);
 
     await service.salidaPorPedido({

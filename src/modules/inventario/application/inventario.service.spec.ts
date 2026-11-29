@@ -72,11 +72,11 @@ describe('InventarioService.seed', () => {
     compras.listar.mockResolvedValue([
       compra('8291', 'Azul', 2),
       compra('8291', 'Café', 3),
-      { ...compra('Organizador', '', 2, 20), categoria: 'Accesorio' },
+      { ...compra('Organizador', 'Negro', 2, 20), categoria: 'Accesorio' },
     ]);
     ventas.modelosVendidos.mockResolvedValue([
       { modelo: '8291', estilo: 'Café' },
-      { modelo: 'Organizador', estilo: null },
+      { modelo: 'Organizador', estilo: 'Negro' },
     ]);
     repository.applySeed.mockResolvedValue(3);
 
@@ -87,7 +87,7 @@ describe('InventarioService.seed', () => {
       expect.objectContaining({ modelo: '8291', estilo: 'Café', stock: 2 }),
       expect.objectContaining({
         modelo: 'Organizador',
-        estilo: '',
+        estilo: 'Negro',
         stock: 1,
         categoria: 'Accesorio',
       }),

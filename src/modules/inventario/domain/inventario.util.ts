@@ -6,7 +6,7 @@ import {
 export interface CompraParaAgrupar {
   marca: string | null;
   modelo: string;
-  /** `''` = sin estilo (solo accesorios). */
+  /** `''` = sin estilo: dato anterior al estilo obligatorio, a corregir. */
   estilo: string;
   cantidad: number;
   costoUnitario: number;
@@ -28,7 +28,7 @@ export interface ModeloAgrupado {
 /** Stock de una variante (modelo, estilo) según compras y ventas históricas. */
 export interface VarianteRecalculada {
   modelo: string;
-  /** Tal como lo escribió la compra más reciente; `''` = sin estilo. */
+  /** Tal como lo escribió la compra más reciente. */
   estilo: string;
   marca: string | null;
   comprados: number;
@@ -65,10 +65,8 @@ export function agruparComprasPorModelo(
 const claveVariante = (modelo: string, estilo: string | null) =>
   JSON.stringify([modelo, normalizarEstilo(estilo).toLowerCase()]);
 
-const etiqueta = (modelo: string, estilo: string | null) => {
-  const e = normalizarEstilo(estilo);
-  return e ? `${modelo} (${e})` : `${modelo} (sin estilo)`;
-};
+const etiqueta = (modelo: string, estilo: string | null) =>
+  `${modelo} (${normalizarEstilo(estilo)})`;
 
 /**
  * Stock de cada variante (modelo, estilo): lo comprado menos lo vendido. Las
@@ -77,8 +75,10 @@ const etiqueta = (modelo: string, estilo: string | null) => {
  * (incluso Uso Personal con precio 0) descuenta una unidad. Las ventas de
  * modelos sin ninguna compra se ignoran: no están rastreados.
  *
- * Si el histórico no es coherente devuelve `{ problemas }` y ninguna
- * variante: el recálculo es todo o nada.
+ * Toda compra y toda venta llevan estilo. Si el histórico no es coherente
+ * (algo sin estilo, ventas de un estilo sin compras, más vendidas que
+ * compradas) devuelve `{ problemas }` y ninguna variante: el recálculo es
+ * todo o nada.
  */
 export function recalcularVariantes(
   compras: CompraParaAgrupar[],
@@ -107,23 +107,31 @@ export function recalcularVariantes(
   const problemas: string[] = [];
   const modelosConCompras = new Set(compras.map((c) => c.modelo));
 
-  for (const modelo of modelosConCompras) {
-    const delModelo = [...variantes.values()].filter(
-      (v) => v.modelo === modelo,
-    );
-    if (
-      delModelo.some((v) => v.estilo === '') &&
-      delModelo.some((v) => v.estilo !== '')
-    ) {
-      problemas.push(
-        `${modelo}: tiene compras con estilo y compras sin estilo; todas deben indicar su estilo.`,
-      );
+  const contar = (filas: { modelo: string; estilo: string | null }[]) => {
+    const porModelo = new Map<string, number>();
+    for (const f of filas) {
+      if (normalizarEstilo(f.estilo) !== '') continue;
+      porModelo.set(f.modelo, (porModelo.get(f.modelo) ?? 0) + 1);
     }
+    return porModelo;
+  };
+  for (const [modelo, n] of contar(compras)) {
+    problemas.push(
+      `${modelo}: ${n} ${n === 1 ? 'compra' : 'compras'} sin estilo; toda compra debe indicar su estilo.`,
+    );
+  }
+  for (const [modelo, n] of contar(
+    ventas.filter((v) => modelosConCompras.has(v.modelo)),
+  )) {
+    problemas.push(
+      `${modelo}: ${n} ${n === 1 ? 'venta' : 'ventas'} sin estilo; toda venta debe indicar su estilo.`,
+    );
   }
 
   const sinCompraDelEstilo = new Map<string, { e: string; n: number }>();
   for (const venta of ventas) {
     if (!modelosConCompras.has(venta.modelo)) continue;
+    if (normalizarEstilo(venta.estilo) === '') continue; // ya reportada
     const clave = claveVariante(venta.modelo, venta.estilo);
     const v = variantes.get(clave);
     if (v) {
@@ -168,7 +176,8 @@ export type FilaElegida<T> =
 /**
  * Elige la fila de inventario de un (modelo, estilo) entre las filas del modelo:
  * 1. la del estilo (sin distinguir mayúsculas ni espacios), si se dio estilo;
- * 2. si no, la fila sin estilo (`''`): un accesorio, que nunca lleva estilo;
+ * 2. si no, la fila sin estilo (`''`): dato anterior al estilo obligatorio,
+ *    que se sigue moviendo hasta que se corrija;
  * 3. si el modelo solo tiene filas con estilo, falta indicar cuál;
  * 4. sin filas, el modelo no está rastreado.
  */

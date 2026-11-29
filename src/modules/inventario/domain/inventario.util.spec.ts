@@ -153,19 +153,6 @@ describe('recalcularVariantes', () => {
     });
   });
 
-  it('un accesorio sin estilo es una variante valida', () => {
-    const r = recalcularVariantes(
-      [compra('Organizador', '', 2)],
-      [{ modelo: 'Organizador', estilo: null }],
-    );
-
-    expect(r).toEqual({
-      variantes: [
-        expect.objectContaining({ estilo: '', comprados: 2, vendidos: 1 }),
-      ],
-    });
-  });
-
   it('ignora las ventas de modelos sin compras (no rastreados)', () => {
     const r = recalcularVariantes(
       [compra('8291', 'Azul', 1)],
@@ -177,14 +164,22 @@ describe('recalcularVariantes', () => {
     });
   });
 
-  it('rechaza un modelo con compras con estilo y sin estilo a la vez', () => {
+  it('rechaza compras y ventas sin estilo, contadas por modelo', () => {
     const r = recalcularVariantes(
-      [compra('8291', '', 1), compra('8291', 'Azul', 1)],
-      [],
+      [compra('Organizador', '', 2), compra('8291', 'Azul', 1)],
+      [
+        { modelo: 'Organizador', estilo: null },
+        { modelo: '8291', estilo: ' ' },
+        { modelo: 'prueba', estilo: null },
+      ],
     );
 
     expect(r).toEqual({
-      problemas: [expect.stringContaining('8291: tiene compras con estilo')],
+      problemas: [
+        'Organizador: 1 compra sin estilo; toda compra debe indicar su estilo.',
+        'Organizador: 1 venta sin estilo; toda venta debe indicar su estilo.',
+        '8291: 1 venta sin estilo; toda venta debe indicar su estilo.',
+      ],
     });
   });
 
@@ -194,14 +189,12 @@ describe('recalcularVariantes', () => {
       [
         { modelo: '8291', estilo: 'Brown' },
         { modelo: '8291', estilo: 'brown' },
-        { modelo: '8291', estilo: null },
       ],
     );
 
     expect(r).toEqual({
       problemas: [
         '8291 (Brown): 2 ventas de un estilo sin compras registradas.',
-        '8291 (sin estilo): 1 venta de un estilo sin compras registradas.',
       ],
     });
   });
@@ -239,7 +232,7 @@ describe('elegirFila', () => {
     });
   });
 
-  it('si el estilo no tiene fila propia, cae a la fila sin estilo (accesorio)', () => {
+  it('si el estilo no tiene fila propia, cae a la fila sin estilo (dato legado)', () => {
     const filas = [fila('')];
 
     expect(elegirFila(filas, 'Café')).toEqual({ tipo: 'fila', item: filas[0] });

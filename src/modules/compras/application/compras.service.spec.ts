@@ -116,37 +116,25 @@ describe('ComprasService.create', () => {
     );
   });
 
-  it('un accesorio se guarda sin estilo', async () => {
+  it('un accesorio también lleva estilo', async () => {
     const { service, repository } = makeService();
     repository.create.mockResolvedValue({ id: 'compra-1' });
 
-    await service.create({
-      ...dto,
-      estilo: undefined,
-      categoria: 'Accesorio',
-    });
+    await service.create({ ...dto, categoria: 'Accesorio' });
 
     expect(repository.create).toHaveBeenCalledWith(
-      expect.objectContaining({ estilo: '' }),
+      expect.objectContaining({ estilo: 'Negro', categoria: 'Accesorio' }),
     );
   });
 
-  it('sin estilo en algo que no es accesorio, rechaza sin escribir', async () => {
+  it('sin estilo, rechaza sin escribir', async () => {
     const { service, repository, uow } = makeService();
 
     await expect(
-      service.create({ ...dto, estilo: '  ' }),
+      service.create({ ...dto, categoria: 'Accesorio', estilo: '  ' }),
     ).rejects.toBeInstanceOf(BusinessRuleViolation);
     expect(uow.run).not.toHaveBeenCalled();
     expect(repository.create).not.toHaveBeenCalled();
-  });
-
-  it('un accesorio con estilo se rechaza', async () => {
-    const { service } = makeService();
-
-    await expect(
-      service.create({ ...dto, categoria: 'Accesorio' }),
-    ).rejects.toThrow('Un accesorio no lleva estilo.');
   });
 
   it('registra la creacion en auditoria con el total formateado', async () => {

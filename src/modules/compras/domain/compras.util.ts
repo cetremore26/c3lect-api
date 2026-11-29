@@ -1,4 +1,3 @@
-import { CATEGORIA_CAPITALIZADA } from '../../../shared/domain/categoria.util';
 import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
 import {
   mismoEstilo,
@@ -6,22 +5,12 @@ import {
 } from '../../../shared/domain/estilo.util';
 
 /**
- * Todo lo que se compra tiene estilo (color, familia olfativa…), salvo los
- * accesorios, que nunca lo llevan: así cada unidad cae en una sola fila de
- * inventario y el recálculo puede repartir el stock por estilo.
+ * Todo lo que se compra tiene estilo (color, familia olfativa…), también los
+ * accesorios: así cada unidad cae en una sola fila de inventario y precios, y
+ * el recálculo puede repartir el stock por estilo.
  */
-export function exigirEstiloSegunCategoria(
-  categoria: string,
-  estilo: string | null | undefined,
-): void {
-  const conEstilo = normalizarEstilo(estilo) !== '';
-  if (categoria === CATEGORIA_CAPITALIZADA.accesorio) {
-    if (conEstilo) {
-      throw new BusinessRuleViolation('Un accesorio no lleva estilo.');
-    }
-    return;
-  }
-  if (!conEstilo) {
+export function exigirEstiloDeCompra(estilo: string | null | undefined): void {
+  if (normalizarEstilo(estilo) === '') {
     throw new BusinessRuleViolation('Indica el estilo de la compra.');
   }
 }
@@ -86,7 +75,7 @@ export function planCompraUpdate(
   const cantidad = dto.cantidad ?? existing.cantidad;
   const costoUnitario = dto.costoUnitario ?? existing.costoUnitario;
   const categoria = dto.categoria ?? existing.categoria;
-  exigirEstiloSegunCategoria(categoria, estilo);
+  exigirEstiloDeCompra(estilo);
   const modeloCambio = Boolean(dto.modelo && dto.modelo !== existing.modelo);
   const filaCambio = modeloCambio || !mismoEstilo(estilo, existing.estilo);
   // El estilo no cuenta: los productos no se renombran por estilo.

@@ -4,6 +4,7 @@ import type { AuditLogPort } from '../../../shared/application/ports/audit-log.p
 import { NotFoundError } from '../../../shared/domain/domain-error';
 import {
   estaIncompleto,
+  exigirEstiloDeProducto,
   type Product,
   type ProductData,
   type ProductFilter,
@@ -68,6 +69,7 @@ export class ProductsService {
   }
 
   async create(data: ProductData, userId?: string) {
+    exigirEstiloDeProducto(data.estilo);
     const product = await this.productsRepository.create({
       ...data,
       ocultoPorAdmin: data.disponible === false,

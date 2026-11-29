@@ -163,22 +163,27 @@ quedaría abierta a escrituras.
 ## Estilo de las variantes
 
 Cada producto del catálogo es una variante (modelo + estilo: color en
-relojes, familia olfativa en perfumes). El estilo es su identidad en
-inventario (`inventario_maestro` tiene una fila por modelo y estilo), compras
-y ventas. Solo los accesorios no llevan estilo (`''`).
+relojes, familia olfativa en perfumes, color en accesorios). El estilo es su
+identidad en inventario (`inventario_maestro`), precios (`calculo_precios`),
+compras y ventas: hay una fila de inventario y una de precios por modelo y
+estilo. **Todo lleva estilo, sin excepción de categoría.** Una fila con
+estilo `''` es un dato anterior a esta regla y hay que corregirlo; mientras
+exista, `elegirFila` la sigue usando para no frenar pedidos.
 
-- Toda compra indica su estilo, salvo los accesorios, que nunca lo llevan
-  (`exigirEstiloSegunCategoria`, en compras).
+- Toda compra (`exigirEstiloDeCompra`), venta manual (`exigirEstiloDeVenta`)
+  y producto del catálogo (`exigirEstiloDeProducto`) exige estilo.
 - Recalcular inventario (`InventarioService.seed`) calcula el stock de cada
   variante como lo comprado menos lo vendido de ese modelo y estilo. Si el
-  histórico no cuadra (un modelo con compras con y sin estilo, ventas de un
-  estilo sin compras, más vendidas que compradas) no escribe nada y devuelve
-  la lista de problemas.
+  histórico no cuadra (compras o ventas sin estilo, ventas de un estilo sin
+  compras, más vendidas que compradas) no escribe nada y devuelve la lista de
+  problemas.
+- Las ventas de un pedido guardan el estilo de la fila de inventario que
+  salió; una venta manual de un modelo con stock sin estilo se rechaza.
 - Cambiar el estilo de un producto (`UpdateProductUseCase`) publica
-  `EstiloDeProductoRenombrado` `in-transaction`: inventario renombra la fila,
-  y compras y ventas renombran su histórico. Si el modelo ya tiene stock del
-  estilo nuevo, o si otro producto del mismo nombre ya lo usa, se rechaza y
-  no cambia nada.
+  `EstiloDeProductoRenombrado` `in-transaction`: inventario y precios
+  renombran su fila, y compras y ventas su histórico. Si el modelo ya tiene
+  fila del estilo nuevo, o si otro producto del mismo nombre ya lo usa, se
+  rechaza y no cambia nada.
 
 ## Consultas vs. efectos entre contextos
 

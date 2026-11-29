@@ -15,7 +15,7 @@ import {
 // movimientos de stock. Todos `in-transaction`: si inventario rechaza (stock insuficiente),
 // la operación que los originó se revierte.
 //
-// Todos los eventos traen el estilo (`''` = sin estilo, solo accesorios).
+// Todos los eventos traen el estilo (`''` o null = sin estilo, dato legado).
 @Injectable()
 export class InventarioEventSubscribers implements OnModuleInit {
   constructor(

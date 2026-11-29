@@ -4,7 +4,7 @@ export const HISTORIAL_VENTAS = Symbol('HISTORIAL_VENTAS');
 export interface CompraHistorica {
   marca: string | null;
   modelo: string;
-  /** `''` = sin estilo (solo accesorios). */
+  /** `''` = sin estilo: dato anterior al estilo obligatorio, a corregir. */
   estilo: string;
   cantidad: number;
   costoUnitario: number;

@@ -80,9 +80,9 @@ export class MovimientosService {
         );
       }
 
-      // Ventas guarda el estilo de la fila que salió (la de un accesorio no
-      // lleva estilo aunque el producto sí): así el recálculo cuenta la
-      // venta en la misma variante que la compra.
+      // Ventas guarda el estilo de la fila que salió (con la escritura de la
+      // fila; null si salió de una fila legada sin estilo): así el recálculo
+      // cuenta la venta en la misma variante que la compra.
       despachadas.push({
         marca: linea.marca,
         modelo: linea.modelo,
@@ -126,11 +126,11 @@ export class MovimientosService {
     const item = await this.filaParaSacar(ref, ref.modelo);
     if (!item) return; // modelo no rastreado: no se toca stock
     // La venta manual se guarda con el estilo que escribió el admin: si cae
-    // en la fila sin estilo (un accesorio), ese estilo no existe en compras
-    // y el recálculo no la podría contar.
-    if (estiloDeFila(item) === null && normalizarEstilo(ref.estilo) !== '') {
+    // en una fila legada sin estilo, ese estilo no existe en compras y el
+    // recálculo no la podría contar.
+    if (estiloDeFila(item) === null) {
       throw new BusinessRuleViolation(
-        `${combineMarcaModelo(ref.marca, ref.modelo)} no lleva estilo: deja vacío el estilo de la venta.`,
+        `${combineMarcaModelo(ref.marca, ref.modelo)} tiene stock sin estilo en inventario: corrige su estilo antes de venderlo.`,
       );
     }
 

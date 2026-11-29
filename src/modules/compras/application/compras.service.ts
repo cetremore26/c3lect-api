@@ -12,7 +12,7 @@ import { CompraCorregida, CompraRegistrada } from '../domain/compra-events';
 import {
   CompraCambios,
   costoTotalCompra,
-  exigirEstiloSegunCategoria,
+  exigirEstiloDeCompra,
   planCompraUpdate,
 } from '../domain/compras.util';
 import { COMPRAS_REPOSITORY } from './ports/compras-repository.port';
@@ -55,7 +55,7 @@ export class ComprasService {
   async create(cmd: CreateCompraCommand, userId?: string) {
     const costoTotal = costoTotalCompra(cmd.cantidad, cmd.costoUnitario);
     const estilo = normalizarEstilo(cmd.estilo);
-    exigirEstiloSegunCategoria(cmd.categoria, estilo);
+    exigirEstiloDeCompra(estilo);
 
     const compra = await this.uow.run(async () => {
       const nueva = await this.comprasRepository.create({

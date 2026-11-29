@@ -16,6 +16,7 @@ import { VentaEliminada, VentaManualRegistrada } from '../domain/venta-events';
 import {
   calcularSaldoPendiente,
   esElegibleParaMetaOffline,
+  exigirEstiloDeVenta,
   planVentaUpdate,
   VentaCambios,
 } from '../domain/ventas.util';
@@ -54,6 +55,7 @@ export class VentasService {
   // VentaManualRegistrada y, si no hay stock, la venta tampoco se guarda. El
   // envío a Meta (si es elegible) lo hace meta-conversions tras el commit.
   async create(cmd: CreateVentaCommand, userId?: string) {
+    exigirEstiloDeVenta(cmd.estilo);
     const saldoPendiente = calcularSaldoPendiente(cmd.precioVenta, cmd.abono);
     const gananciaNeta = calcGananciaPorVenta(
       cmd.estado,

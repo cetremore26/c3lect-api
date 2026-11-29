@@ -15,7 +15,7 @@ export interface InventarioItem {
 
 export interface SeedRow {
   modelo: string;
-  /** `''` = sin estilo (solo accesorios). */
+  /** `''` = sin estilo: dato anterior al estilo obligatorio, a corregir. */
   estilo: string;
   marca: string | null;
   stock: number;

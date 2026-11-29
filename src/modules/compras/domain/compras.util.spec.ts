@@ -1,25 +1,18 @@
 import {
   costoTotalCompra,
-  exigirEstiloSegunCategoria,
+  exigirEstiloDeCompra,
   planCompraUpdate,
 } from './compras.util';
 
-describe('exigirEstiloSegunCategoria', () => {
-  it('relojes y perfumes exigen estilo', () => {
-    expect(() => exigirEstiloSegunCategoria('Reloj', ' ')).toThrow(
+describe('exigirEstiloDeCompra', () => {
+  it('toda compra exige estilo, también los accesorios', () => {
+    expect(() => exigirEstiloDeCompra(' ')).toThrow(
       'Indica el estilo de la compra.',
     );
-    expect(() => exigirEstiloSegunCategoria('Perfume', null)).toThrow(
+    expect(() => exigirEstiloDeCompra(null)).toThrow(
       'Indica el estilo de la compra.',
     );
-    expect(() => exigirEstiloSegunCategoria('Perfume', 'Dulce')).not.toThrow();
-  });
-
-  it('un accesorio nunca lleva estilo', () => {
-    expect(() => exigirEstiloSegunCategoria('Accesorio', '')).not.toThrow();
-    expect(() => exigirEstiloSegunCategoria('Accesorio', 'Negro')).toThrow(
-      'Un accesorio no lleva estilo.',
-    );
+    expect(() => exigirEstiloDeCompra('Negro')).not.toThrow();
   });
 });
 
@@ -124,12 +117,12 @@ describe('planCompraUpdate', () => {
     expect(plan.filaCambio).toBe(false);
   });
 
-  it('al editar, quitar el estilo de un reloj o pasarlo a accesorio con estilo se rechaza', () => {
+  it('al editar, quitar el estilo se rechaza; un accesorio conserva el suyo', () => {
     expect(() => planCompraUpdate(existente, { estilo: '' })).toThrow(
       'Indica el estilo de la compra.',
     );
-    expect(() =>
-      planCompraUpdate(existente, { categoria: 'Accesorio' }),
-    ).toThrow('Un accesorio no lleva estilo.');
+    expect(planCompraUpdate(existente, { categoria: 'Accesorio' }).estilo).toBe(
+      'Negro',
+    );
   });
 });

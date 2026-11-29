@@ -30,6 +30,7 @@ const dtoBase = {
   cliente: 'Ana Gomez',
   marca: 'Rolex',
   modelo: 'Submariner',
+  estilo: 'Negro',
   precioVenta: 1000,
   costoProducto: 600,
   costoEnvio: 0,
@@ -81,16 +82,25 @@ describe('VentasService.create', () => {
     );
   });
 
-  it('publica VentaManualRegistrada con el estilo (null si viene vacío)', async () => {
+  it('publica VentaManualRegistrada con el estilo recortado', async () => {
     const { service, repository, events } = makeService();
     repository.create.mockResolvedValue({ id: 'venta-1' });
 
-    await service.create({ ...dtoBase, estilo: 'Black Gold' });
-    await service.create({ ...dtoBase, estilo: '  ' });
+    await service.create({ ...dtoBase, estilo: ' Black Gold ' });
 
     expect(events.of(VentaManualRegistrada).map((e) => e.venta.estilo)).toEqual(
-      ['Black Gold', null],
+      ['Black Gold'],
     );
+  });
+
+  it('sin estilo, rechaza sin escribir', async () => {
+    const { service, repository, uow } = makeService();
+
+    await expect(service.create({ ...dtoBase, estilo: '  ' })).rejects.toThrow(
+      'Indica el estilo de la venta.',
+    );
+    expect(uow.run).not.toHaveBeenCalled();
+    expect(repository.create).not.toHaveBeenCalled();
   });
 
   it('marca la venta como elegible para Meta solo con canal digital y celular', async () => {

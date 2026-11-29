@@ -5,6 +5,16 @@ import {
 } from '../../../shared/domain/estilo.util';
 import { calcGananciaPorVenta } from './ganancia';
 
+/**
+ * Toda venta manual indica su estilo: inventario y precios identifican cada
+ * variante por modelo y estilo, y el recálculo cuenta la venta en esa variante.
+ */
+export function exigirEstiloDeVenta(estilo: string | null | undefined): void {
+  if (normalizarEstilo(estilo) === '') {
+    throw new BusinessRuleViolation('Indica el estilo de la venta.');
+  }
+}
+
 export function calcularSaldoPendiente(
   precioVenta: number,
   abono: number,

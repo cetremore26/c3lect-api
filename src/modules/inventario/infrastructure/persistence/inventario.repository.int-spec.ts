@@ -110,7 +110,7 @@ describeDb('InventarioRepository (integración)', () => {
       const n = await repo.applySeed([
         fila(modelo, 'Black Gold', 1),
         fila(modelo, 'Café', 4),
-        fila(accesorio, '', 2),
+        fila(accesorio, 'Negro', 2),
       ]);
 
       expect(n).toBe(3);
@@ -119,7 +119,7 @@ describeDb('InventarioRepository (integración)', () => {
       });
       expect(filas.map((f) => [f.modelo, f.estilo, f.stock]).sort()).toEqual(
         [
-          [accesorio, '', 2],
+          [accesorio, 'Negro', 2],
           [modelo, 'Black Gold', 1],
           [modelo, 'Café', 4],
         ].sort(),
