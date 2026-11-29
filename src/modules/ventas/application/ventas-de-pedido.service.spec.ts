@@ -9,8 +9,14 @@ function makeService() {
     removeByOrderId: jest.fn(),
   };
   const events = fakeEventBus();
-  const service = new VentasDePedidoService(repo as any, events);
-  return { service, repo, events };
+  // Por defecto, precios da el costo unitario + 25028 de empaque y envío.
+  const costos = {
+    costoTotal: jest.fn((_modelo: string, costoUnitario: number) =>
+      Promise.resolve(costoUnitario + 25028),
+    ),
+  };
+  const service = new VentasDePedidoService(repo as any, events, costos);
+  return { service, repo, events, costos };
 }
 
 describe('VentasDePedidoService', () => {
@@ -53,8 +59,8 @@ describe('VentasDePedidoService', () => {
           modelo: 'Submariner',
           estilo: 'Black Gold',
           cantidad: 2,
-          precioUnitario: 1000,
-          costoUnitario: 600,
+          precioUnitario: 100000,
+          costoUnitario: 60000,
         },
       ],
     });
@@ -69,13 +75,44 @@ describe('VentasDePedidoService', () => {
         marca: 'Rolex',
         modelo: 'Submariner',
         estilo: 'Black Gold',
-        precioVenta: 1000,
-        costoProducto: 600,
-        abono: 1000,
+        precioVenta: 100000,
+        costoProducto: 85028,
+        abono: 100000,
         saldoPendiente: 0,
-        gananciaNeta: 400,
+        gananciaNeta: 14972,
         fuente: 'Plataforma',
         estado: 'Pagado',
+      }),
+    );
+  });
+
+  it('el costo de cada unidad es el costo total de precios, no el unitario de inventario', async () => {
+    const { service, repo, costos } = makeService();
+    // Caso real: Fossil BQ1420 con costo adicional de 30000 fijado a mano.
+    costos.costoTotal.mockResolvedValue(488000);
+
+    await service.registrar({
+      orderId: 'order-1',
+      cliente: 'Cliente Test',
+      celular: null,
+      lineas: [
+        {
+          marca: 'Fossil',
+          modelo: 'BQ1420',
+          estilo: null,
+          cantidad: 1,
+          precioUnitario: 636650,
+          costoUnitario: 458000,
+        },
+      ],
+    });
+
+    expect(costos.costoTotal).toHaveBeenCalledWith('BQ1420', 458000);
+    const [filas] = repo.createMany.mock.calls[0];
+    expect(filas[0]).toEqual(
+      expect.objectContaining({
+        costoProducto: 488000,
+        gananciaNeta: 148650,
       }),
     );
   });

@@ -33,12 +33,6 @@ export interface PreciosRepositoryPort {
     id: string,
     data: Partial<PrecioProductoData>,
   ): Promise<PrecioProducto>;
-  /** Upsert por modelo: `update` aplica si existe, `create` si no. */
-  upsertPorModelo(
-    modelo: string,
-    update: Partial<PrecioProductoData>,
-    create: PrecioProductoData,
-  ): Promise<void>;
   /** Borra los modelos fuera de la lista que no tengan precios manuales. */
   borrarHuerfanosSinPrecioManual(modelosActivos: string[]): Promise<void>;
 }

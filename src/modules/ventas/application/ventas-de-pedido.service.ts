@@ -5,6 +5,8 @@ import { diaDeNegocioComoFecha } from '../../../shared/domain/fecha-negocio';
 import { calcGananciaPorVenta } from '../domain/ganancia';
 import { VentasDePedidoAnuladas } from '../domain/venta-events';
 import { agruparUnidadesPorModelo } from '../domain/ventas.util';
+import { COSTO_PRODUCTO } from './ports/costo-producto.port';
+import type { CostoProductoPort } from './ports/costo-producto.port';
 import { VENTAS_REPOSITORY } from './ports/ventas-repository.port';
 import type { VentasRepositoryPort } from './ports/ventas-repository.port';
 
@@ -18,6 +20,7 @@ export interface SalidaDePedido {
     estilo: string | null;
     cantidad: number;
     precioUnitario: number;
+    /** Costo del proveedor según inventario, sin empaque ni envío. */
     costoUnitario: number;
   }[];
 }
@@ -25,22 +28,31 @@ export interface SalidaDePedido {
 // Ventas que nacen de un pedido de la plataforma: una fila por unidad
 // (fuente "Plataforma"), igual que el registro manual. Se asume pago completo:
 // o ya aprobó MercadoPago, o el admin confirma a mano tras cobrar contra
-// entrega.
+// entrega. El costo de cada unidad es el costo total de la página de precios,
+// el mismo que precarga la venta manual: así la ganancia descuenta también
+// empaque y envío.
 @Injectable()
 export class VentasDePedidoService {
   constructor(
     @Inject(VENTAS_REPOSITORY)
     private readonly ventasRepository: VentasRepositoryPort,
     @Inject(EVENT_BUS) private readonly events: EventBusPort,
+    @Inject(COSTO_PRODUCTO) private readonly costos: CostoProductoPort,
   ) {}
 
   async registrar(salida: SalidaDePedido): Promise<void> {
     const fecha = diaDeNegocioComoFecha();
-    const filas = salida.lineas.flatMap((linea) => {
+    const costos = await Promise.all(
+      salida.lineas.map((linea) =>
+        this.costos.costoTotal(linea.modelo, linea.costoUnitario),
+      ),
+    );
+    const filas = salida.lineas.flatMap((linea, i) => {
+      const costoProducto = costos[i];
       const gananciaNeta = calcGananciaPorVenta(
         'Pagado',
         linea.precioUnitario,
-        linea.costoUnitario,
+        costoProducto,
         0,
         linea.precioUnitario,
       );
@@ -53,7 +65,7 @@ export class VentasDePedidoService {
         modelo: linea.modelo,
         estilo: linea.estilo,
         precioVenta: linea.precioUnitario,
-        costoProducto: linea.costoUnitario,
+        costoProducto,
         costoEnvio: 0,
         abono: linea.precioUnitario,
         saldoPendiente: 0,
