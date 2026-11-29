@@ -13,8 +13,8 @@ export class VentasEventSubscribers implements OnModuleInit {
   ) {}
 
   onModuleInit() {
-    // Inventario ya descontó el stock y resolvió el costo de cada unidad:
-    // ventas solo registra. Las líneas sin inventario no generan venta.
+    // Inventario ya descontó el stock: ventas registra cada unidad con el
+    // costo total de precios. Las líneas sin inventario no generan venta.
     this.events.subscribe(
       SalidaPorPedidoRegistrada,
       ({ salida }) => this.ventasDePedido.registrar(salida),

@@ -1,5 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { COSTO_ADICIONAL_DEFAULT } from '../domain/precios.util';
+import {
+  calcularCostoTotal,
+  COSTO_ADICIONAL_DEFAULT,
+} from '../domain/precios.util';
 import { PRECIOS_REPOSITORY } from './ports/precios-repository.port';
 import type { PreciosRepositoryPort } from './ports/precios-repository.port';
 
@@ -56,15 +59,21 @@ export class CostosSyncService {
   }): Promise<void> {
     await this.precios.borrarHuerfanosSinPrecioManual(r.modelosActivos);
     for (const fila of r.filas) {
-      await this.precios.upsertPorModelo(
-        fila.modelo,
-        {
+      const existente = await this.precios.findByModelo(fila.modelo);
+      if (existente) {
+        // El costo adicional es del admin: el total se recalcula con el suyo,
+        // no con el de por defecto.
+        await this.precios.update(existente.id, {
           marca: fila.marca,
           costoUnitario: fila.costoUnitario,
-          costoTotal: fila.costoUnitario + COSTO_ADICIONAL_DEFAULT,
-        },
-        this.filaNueva(fila),
-      );
+          costoTotal: calcularCostoTotal(
+            fila.costoUnitario,
+            existente.costoAdicional,
+          ),
+        });
+      } else {
+        await this.precios.create(this.filaNueva(fila));
+      }
     }
   }
 

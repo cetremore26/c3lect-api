@@ -35,18 +35,6 @@ export class PreciosRepository implements PreciosRepositoryPort {
     return this.db.client.precioProducto.update({ where: { id }, data });
   }
 
-  async upsertPorModelo(
-    modelo: string,
-    update: Partial<PrecioProductoData>,
-    create: PrecioProductoData,
-  ): Promise<void> {
-    await this.db.client.precioProducto.upsert({
-      where: { modelo },
-      update,
-      create,
-    });
-  }
-
   async borrarHuerfanosSinPrecioManual(
     modelosActivos: string[],
   ): Promise<void> {

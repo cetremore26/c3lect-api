@@ -7,7 +7,6 @@ function makeService(existente: object | null = null) {
     findByModelo: jest.fn().mockResolvedValue(existente),
     create: jest.fn(),
     update: jest.fn(),
-    upsertPorModelo: jest.fn(),
     borrarHuerfanosSinPrecioManual: jest.fn(),
   };
   const service = new CostosSyncService(repo);
@@ -97,29 +96,46 @@ describe('CostosSyncService', () => {
     expect(repo.findByModelo).not.toHaveBeenCalled();
   });
 
-  it('el recalculo de inventario borra huerfanos sin precio manual y hace upsert de cada fila', async () => {
-    const { service, repo } = makeService();
-    const fila = {
-      marca: 'Rolex',
-      modelo: 'Submariner',
-      costoUnitario: 600,
-      costoAdicional: 25028,
-      costoTotal: 25628,
-    };
+  it('el recalculo de inventario borra huerfanos sin precio manual y crea la fila que falta', async () => {
+    const { service, repo } = makeService(null);
 
     await service.inventarioRecalculado({
       modelosActivos: ['Submariner'],
-      filas: [fila],
+      filas: [{ marca: 'Rolex', modelo: 'Submariner', costoUnitario: 600 }],
     });
 
     expect(repo.borrarHuerfanosSinPrecioManual).toHaveBeenCalledWith([
       'Submariner',
     ]);
-    // costoAdicional solo al crear: no pisa el que el admin haya ajustado
-    expect(repo.upsertPorModelo).toHaveBeenCalledWith(
-      'Submariner',
-      { marca: 'Rolex', costoUnitario: 600, costoTotal: 25628 },
-      fila,
-    );
+    expect(repo.create).toHaveBeenCalledWith({
+      marca: 'Rolex',
+      modelo: 'Submariner',
+      costoUnitario: 600,
+      costoAdicional: 25028,
+      costoTotal: 25628,
+    });
+  });
+
+  it('el recalculo de inventario respeta el costo adicional fijado por el admin', async () => {
+    const { service, repo } = makeService({
+      id: 'p-1',
+      modelo: 'Submariner',
+      costoUnitario: 500,
+      costoAdicional: 30000,
+      costoTotal: 30500,
+    });
+
+    await service.inventarioRecalculado({
+      modelosActivos: ['Submariner'],
+      filas: [{ marca: 'Rolex', modelo: 'Submariner', costoUnitario: 600 }],
+    });
+
+    // Antes quedaba 600 + 25028 aunque el adicional fuera 30000.
+    expect(repo.update).toHaveBeenCalledWith('p-1', {
+      marca: 'Rolex',
+      costoUnitario: 600,
+      costoTotal: 30600,
+    });
+    expect(repo.create).not.toHaveBeenCalled();
   });
 });
