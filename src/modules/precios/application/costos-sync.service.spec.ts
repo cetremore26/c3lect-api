@@ -1,141 +1,305 @@
+import { Logger } from '@nestjs/common';
+import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
 import { CostosSyncService } from './costos-sync.service';
 
-function makeService(existente: object | null = null) {
+type Fila = {
+  id: string;
+  marca: string | null;
+  modelo: string;
+  estilo: string;
+  costoUnitario: number;
+  costoAdicional: number;
+  costoTotal: number;
+};
+
+/** Repositorio en memoria: findByModeloEstilo compara modelo y estilo como el real. */
+function makeService(filas: Fila[] = []) {
+  const buscar = (modelo: string, estilo: string) =>
+    filas.find(
+      (f) =>
+        f.modelo.toLowerCase() === modelo.trim().toLowerCase() &&
+        f.estilo.trim().toLowerCase() === estilo.trim().toLowerCase(),
+    ) ?? null;
   const repo = {
     findAll: jest.fn(),
     findById: jest.fn(),
-    findByModelo: jest.fn().mockResolvedValue(existente),
+    findByModeloEstilo: jest.fn((m: string, e: string) =>
+      Promise.resolve(buscar(m, e)),
+    ),
     create: jest.fn(),
     update: jest.fn(),
     borrarHuerfanosSinPrecioManual: jest.fn(),
   };
-  const service = new CostosSyncService(repo);
+  const service = new CostosSyncService(repo as any);
   return { service, repo };
 }
 
-const compra = { marca: 'Rolex', modelo: 'Submariner', costoUnitario: 900 };
+const fila = (estilo: string, extra: Partial<Fila> = {}): Fila => ({
+  id: `p-${estilo}`,
+  marca: 'Curren',
+  modelo: '9094 (Dama)',
+  estilo,
+  costoUnitario: 45000,
+  costoAdicional: 25028,
+  costoTotal: 70028,
+  ...extra,
+});
 
-describe('CostosSyncService', () => {
-  it('la primera compra de un modelo crea su fila con el costo adicional por defecto', async () => {
-    const { service, repo } = makeService(null);
+const compra = (estilo: string, costoUnitario = 45000) => ({
+  marca: 'Curren',
+  modelo: '9094 (Dama)',
+  estilo,
+  costoUnitario,
+});
 
-    await service.compraRegistrada(compra);
+describe('CostosSyncService.compraRegistrada', () => {
+  it('la primera compra de una variante crea su fila con el costo adicional por defecto', async () => {
+    const { service, repo } = makeService([fila('Silver')]);
+
+    await service.compraRegistrada(compra('Silver Green', 55000));
 
     expect(repo.create).toHaveBeenCalledWith({
-      marca: 'Rolex',
-      modelo: 'Submariner',
-      costoUnitario: 900,
+      marca: 'Curren',
+      modelo: '9094 (Dama)',
+      estilo: 'Silver Green',
+      costoUnitario: 55000,
       costoAdicional: 25028,
-      costoTotal: 25928,
+      costoTotal: 80028,
     });
   });
 
-  it('las compras siguientes del mismo modelo no tocan el precio', async () => {
-    const { service, repo } = makeService({ id: 'p1' });
+  it('las siguientes compras de la variante no tocan su fila', async () => {
+    const { service, repo } = makeService([fila('Silver')]);
 
-    await service.compraRegistrada(compra);
+    await service.compraRegistrada(compra('silver ', 99));
 
     expect(repo.create).not.toHaveBeenCalled();
+    expect(repo.update).not.toHaveBeenCalled();
   });
+});
 
-  it('una correccion de costo actualiza la fila conservando su costo adicional', async () => {
-    const { service, repo } = makeService({ id: 'p1', costoAdicional: 30000 });
+describe('CostosSyncService.compraCorregida', () => {
+  it('sin cambio de precio no hace nada', async () => {
+    const { service, repo } = makeService([fila('Silver')]);
 
     await service.compraCorregida({
-      anterior: { modelo: 'Submariner' },
-      nueva: { ...compra, costoUnitario: 1000 },
-      actualizarPrecio: true,
-    });
-
-    expect(repo.update).toHaveBeenCalledWith('p1', {
-      marca: 'Rolex',
-      modelo: 'Submariner',
-      costoUnitario: 1000,
-      costoTotal: 31000,
-    });
-  });
-
-  it('si cambio el modelo, busca la fila por el modelo anterior', async () => {
-    const { service, repo } = makeService(null);
-
-    await service.compraCorregida({
-      anterior: { modelo: 'Submariner' },
-      nueva: { ...compra, modelo: 'Daytona' },
-      actualizarPrecio: true,
-    });
-
-    expect(repo.findByModelo).toHaveBeenCalledWith('Submariner');
-    expect(repo.create).toHaveBeenCalledWith(
-      expect.objectContaining({ modelo: 'Daytona' }),
-    );
-  });
-
-  it('si solo cambia el estilo, no toca precios', async () => {
-    const { service, repo } = makeService({ id: 'p1' });
-
-    await service.compraCorregida({
-      anterior: { modelo: 'Submariner' },
-      nueva: compra,
+      anterior: { modelo: '9094 (Dama)', estilo: 'Silver' },
+      nueva: compra('Silver', 50000),
       actualizarPrecio: false,
     });
 
-    expect(repo.findByModelo).not.toHaveBeenCalled();
     expect(repo.update).not.toHaveBeenCalled();
     expect(repo.create).not.toHaveBeenCalled();
   });
 
-  it('sin cambios de costo ni identidad, no toca precios', async () => {
-    const { service, repo } = makeService({ id: 'p1' });
+  it('un cambio de costo actualiza la fila de la variante con su costo adicional', async () => {
+    const { service, repo } = makeService([
+      fila('Silver', { costoAdicional: 30000 }),
+    ]);
 
     await service.compraCorregida({
-      anterior: { modelo: 'Submariner' },
-      nueva: compra,
-      actualizarPrecio: false,
+      anterior: { modelo: '9094 (Dama)', estilo: 'Silver' },
+      nueva: compra('Silver', 50000),
+      actualizarPrecio: true,
     });
 
-    expect(repo.findByModelo).not.toHaveBeenCalled();
+    expect(repo.update).toHaveBeenCalledWith('p-Silver', {
+      marca: 'Curren',
+      costoUnitario: 50000,
+      costoTotal: 80000,
+    });
+    expect(repo.create).not.toHaveBeenCalled();
   });
 
-  it('el recalculo de inventario borra huerfanos sin precio manual y crea la fila que falta', async () => {
-    const { service, repo } = makeService(null);
+  it('dos compras del mismo estilo, una se corrige a otro estilo: la fila original queda intacta con su costo adicional manual', async () => {
+    const original = fila('Silver', {
+      costoAdicional: 30000,
+      costoTotal: 75000,
+    });
+    const { service, repo } = makeService([original]);
+
+    await service.compraCorregida({
+      anterior: { modelo: '9094 (Dama)', estilo: 'Silver' },
+      nueva: compra('Silver Green', 55000),
+      actualizarPrecio: true,
+    });
+
+    // Nunca se mueve ni se toca la fila anterior: la otra compra sigue en ella.
+    expect(repo.update).not.toHaveBeenCalled();
+    expect(original).toMatchObject({
+      estilo: 'Silver',
+      costoAdicional: 30000,
+      costoTotal: 75000,
+    });
+    // La variante nueva nace con el costo adicional de la anterior, sin precios manuales.
+    expect(repo.create).toHaveBeenCalledWith({
+      marca: 'Curren',
+      modelo: '9094 (Dama)',
+      estilo: 'Silver Green',
+      costoUnitario: 55000,
+      costoAdicional: 30000,
+      costoTotal: 85000,
+    });
+  });
+
+  it('un cambio de estilo a una variante que ya tiene fila actualiza esa y deja la anterior', async () => {
+    const { service, repo } = makeService([
+      fila('Silver'),
+      fila('Silver Green'),
+    ]);
+
+    await service.compraCorregida({
+      anterior: { modelo: '9094 (Dama)', estilo: 'Silver' },
+      nueva: compra('silver green', 55000),
+      actualizarPrecio: true,
+    });
+
+    expect(repo.update).toHaveBeenCalledTimes(1);
+    expect(repo.update).toHaveBeenCalledWith(
+      'p-Silver Green',
+      expect.objectContaining({ costoUnitario: 55000, costoTotal: 80028 }),
+    );
+    expect(repo.create).not.toHaveBeenCalled();
+  });
+
+  it('sin fila en ninguna de las dos variantes crea la nueva con el costo adicional por defecto', async () => {
+    const { service, repo } = makeService();
+
+    await service.compraCorregida({
+      anterior: { modelo: '9094 (Dama)', estilo: 'Silver' },
+      nueva: compra('Silver Green', 55000),
+      actualizarPrecio: true,
+    });
+
+    expect(repo.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        estilo: 'Silver Green',
+        costoAdicional: 25028,
+        costoTotal: 80028,
+      }),
+    );
+  });
+
+  it('encuentra la variante aunque el modelo venga con otras mayusculas o espacios', async () => {
+    const { service, repo } = makeService([fila('Silver')]);
+
+    await service.compraCorregida({
+      anterior: { modelo: '9094 (dama) ', estilo: 'Silver' },
+      nueva: { ...compra('silver', 50000), modelo: '9094 (DAMA)' },
+      actualizarPrecio: true,
+    });
+
+    expect(repo.update).toHaveBeenCalledWith(
+      'p-Silver',
+      expect.objectContaining({ costoUnitario: 50000 }),
+    );
+    expect(repo.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('CostosSyncService.inventarioRecalculado', () => {
+  it('borra huerfanas por variante, crea las que faltan y respeta el costo adicional del admin', async () => {
+    const { service, repo } = makeService([
+      fila('Silver', { costoAdicional: 30000 }),
+    ]);
 
     await service.inventarioRecalculado({
-      modelosActivos: ['Submariner'],
-      filas: [{ marca: 'Rolex', modelo: 'Submariner', costoUnitario: 600 }],
+      variantes: [compra('Silver', 50000), compra('Silver Green', 55000)],
     });
 
     expect(repo.borrarHuerfanosSinPrecioManual).toHaveBeenCalledWith([
-      'Submariner',
+      { modelo: '9094 (Dama)', estilo: 'Silver' },
+      { modelo: '9094 (Dama)', estilo: 'Silver Green' },
     ]);
-    expect(repo.create).toHaveBeenCalledWith({
-      marca: 'Rolex',
-      modelo: 'Submariner',
-      costoUnitario: 600,
-      costoAdicional: 25028,
-      costoTotal: 25628,
+    expect(repo.update).toHaveBeenCalledWith('p-Silver', {
+      marca: 'Curren',
+      costoUnitario: 50000,
+      costoTotal: 80000,
+    });
+    expect(repo.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        estilo: 'Silver Green',
+        costoAdicional: 25028,
+        costoTotal: 80028,
+      }),
+    );
+  });
+});
+
+describe('CostosSyncService.estiloRenombrado', () => {
+  const renombre = {
+    modelo: '9094 (Dama)',
+    nombre: 'Curren 9094 (Dama)',
+    anterior: 'Green',
+    nuevo: 'Silver Green',
+  };
+
+  it('renombra la fila de la variante', async () => {
+    const { service, repo } = makeService([fila('Green')]);
+
+    await service.estiloRenombrado(renombre);
+
+    expect(repo.update).toHaveBeenCalledWith('p-Green', {
+      estilo: 'Silver Green',
     });
   });
 
-  it('el recalculo de inventario respeta el costo adicional fijado por el admin', async () => {
-    const { service, repo } = makeService({
-      id: 'p-1',
-      modelo: 'Submariner',
-      costoUnitario: 500,
-      costoAdicional: 30000,
-      costoTotal: 30500,
+  it('un cambio solo de mayusculas renombra la misma fila', async () => {
+    const { service, repo } = makeService([fila('green')]);
+
+    await service.estiloRenombrado({
+      ...renombre,
+      anterior: 'green',
+      nuevo: 'Green',
     });
 
-    await service.inventarioRecalculado({
-      modelosActivos: ['Submariner'],
-      filas: [{ marca: 'Rolex', modelo: 'Submariner', costoUnitario: 600 }],
-    });
+    expect(repo.update).toHaveBeenCalledWith('p-green', { estilo: 'Green' });
+  });
 
-    // Antes quedaba 600 + 25028 aunque el adicional fuera 30000.
-    expect(repo.update).toHaveBeenCalledWith('p-1', {
-      marca: 'Rolex',
-      costoUnitario: 600,
-      costoTotal: 30600,
+  it('sin fila de la variante no escribe nada y lo deja registrado', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const { service, repo } = makeService([fila('Silver')]);
+
+    await service.estiloRenombrado(renombre);
+
+    expect(repo.update).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('Curren 9094 (Dama)'),
+    );
+    warn.mockRestore();
+  });
+
+  it('busca el modelo sin distinguir mayusculas y, si no aparece, por el nombre completo', async () => {
+    const legada = fila('Green', {
+      id: 'p-legada',
+      modelo: 'Curren 9094 (Dama)',
     });
-    expect(repo.create).not.toHaveBeenCalled();
+    const { service, repo } = makeService([legada]);
+
+    await service.estiloRenombrado({ ...renombre, modelo: '9094 (DAMA)' });
+
+    expect(repo.findByModeloEstilo).toHaveBeenCalledWith(
+      '9094 (DAMA)',
+      'Green',
+    );
+    expect(repo.findByModeloEstilo).toHaveBeenCalledWith(
+      'Curren 9094 (Dama)',
+      'Green',
+    );
+    expect(repo.update).toHaveBeenCalledWith('p-legada', {
+      estilo: 'Silver Green',
+    });
+  });
+
+  it('rechaza si el modelo ya tiene precios del estilo nuevo', async () => {
+    const { service, repo } = makeService([
+      fila('Green'),
+      fila('Silver Green'),
+    ]);
+
+    await expect(service.estiloRenombrado(renombre)).rejects.toBeInstanceOf(
+      BusinessRuleViolation,
+    );
+    expect(repo.update).not.toHaveBeenCalled();
   });
 });

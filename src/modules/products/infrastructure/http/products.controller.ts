@@ -22,6 +22,7 @@ import {
   ApiForbiddenResponse,
 } from '@nestjs/swagger';
 import { ProductsService } from '../../application/products.service';
+import { UpdateProductUseCase } from '../../application/use-cases/update-product.use-case';
 import {
   QueryProductDto,
   RangoPrecio,
@@ -39,7 +40,10 @@ import { CurrentUser } from '../../../../shared/infrastructure/http/auth/current
 @ApiTags('Productos')
 @Controller('products')
 export class ProductsController {
-  constructor(private readonly productsService: ProductsService) {}
+  constructor(
+    private readonly productsService: ProductsService,
+    private readonly updateProduct: UpdateProductUseCase,
+  ) {}
 
   @Get()
   @UseGuards(OptionalJwtAuthGuard)
@@ -101,7 +105,7 @@ export class ProductsController {
     @Body() dto: UpdateProductDto,
     @CurrentUser() user: { id: string; rol: string },
   ) {
-    return this.productsService.update(id, dto, user.id);
+    return this.updateProduct.execute(id, dto, user.id);
   }
 
   @Delete(':id')

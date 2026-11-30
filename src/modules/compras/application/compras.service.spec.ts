@@ -1,3 +1,4 @@
+import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
 import { NotFoundError } from '../../../shared/domain/domain-error';
 import { fakeEventBus, fakeUnitOfWork } from '../../../shared/testing/fakes';
 import { CompraCorregida, CompraRegistrada } from '../domain/compra-events';
@@ -10,6 +11,7 @@ function makeService() {
     update: jest.fn(),
     findAllParaInventario: jest.fn(),
     findMarcas: jest.fn(),
+    renombrarEstilo: jest.fn().mockResolvedValue(0),
   };
   const uow = fakeUnitOfWork();
   const events = fakeEventBus();
@@ -27,7 +29,7 @@ const existente = {
   costoUnitario: 900,
   costoTotal: 4500,
   categoria: 'Reloj',
-  estilo: '',
+  estilo: 'Negro',
   createdAt: new Date('2026-01-01'),
 };
 
@@ -36,6 +38,7 @@ describe('ComprasService.create', () => {
     fecha: '2026-01-01',
     marca: 'Rolex',
     modelo: 'Submariner',
+    estilo: 'Negro',
     cantidad: 5,
     costoUnitario: 900,
     categoria: 'Reloj',
@@ -64,7 +67,7 @@ describe('ComprasService.create', () => {
         compraId: 'compra-1',
         marca: 'Rolex',
         modelo: 'Submariner',
-        estilo: '',
+        estilo: 'Negro',
         cantidad: 5,
         costoUnitario: 900,
         categoria: 'Reloj',
@@ -113,15 +116,25 @@ describe('ComprasService.create', () => {
     );
   });
 
-  it('persiste estilo vacio cuando no viene', async () => {
+  it('un accesorio también lleva estilo', async () => {
     const { service, repository } = makeService();
     repository.create.mockResolvedValue({ id: 'compra-1' });
 
-    await service.create(dto);
+    await service.create({ ...dto, categoria: 'Accesorio' });
 
     expect(repository.create).toHaveBeenCalledWith(
-      expect.objectContaining({ estilo: '' }),
+      expect.objectContaining({ estilo: 'Negro', categoria: 'Accesorio' }),
     );
+  });
+
+  it('sin estilo, rechaza sin escribir', async () => {
+    const { service, repository, uow } = makeService();
+
+    await expect(
+      service.create({ ...dto, categoria: 'Accesorio', estilo: '  ' }),
+    ).rejects.toBeInstanceOf(BusinessRuleViolation);
+    expect(uow.run).not.toHaveBeenCalled();
+    expect(repository.create).not.toHaveBeenCalled();
   });
 
   it('registra la creacion en auditoria con el total formateado', async () => {
@@ -167,13 +180,13 @@ describe('ComprasService.update', () => {
       anterior: {
         marca: 'Rolex',
         modelo: 'Submariner',
-        estilo: '',
+        estilo: 'Negro',
         cantidad: 5,
       },
       nueva: {
         marca: 'Rolex',
         modelo: 'Daytona',
-        estilo: '',
+        estilo: 'Negro',
         cantidad: 2,
         costoUnitario: 900,
         categoria: 'Reloj',
@@ -184,7 +197,7 @@ describe('ComprasService.update', () => {
     });
   });
 
-  it('un cambio solo de estilo publica filaCambio sin identidadCambio', async () => {
+  it('un cambio solo de estilo publica filaCambio y actualizarPrecio sin identidadCambio', async () => {
     const { service, repository, events } = makeService();
     repository.findById.mockResolvedValue({ ...existente, estilo: 'Café' });
     repository.update.mockResolvedValue({ id: 'compra-1' });
@@ -196,7 +209,8 @@ describe('ComprasService.update', () => {
     expect(evento.correccion.nueva.estilo).toBe('Gris');
     expect(evento.correccion.filaCambio).toBe(true);
     expect(evento.correccion.identidadCambio).toBe(false);
-    expect(evento.correccion.actualizarPrecio).toBe(false);
+    // Los precios son por (modelo, estilo): la fila de precios se mueve.
+    expect(evento.correccion.actualizarPrecio).toBe(true);
   });
 
   it('pasa estiloExistente normalizado en la compra nueva de CompraCorregida', async () => {
@@ -240,5 +254,21 @@ describe('ComprasService.update', () => {
     await expect(service.update('x', {})).rejects.toThrow(NotFoundError);
     expect(repository.update).not.toHaveBeenCalled();
     expect(events.publish).not.toHaveBeenCalled();
+  });
+});
+
+describe('ComprasService.renombrarEstilo', () => {
+  it('delega el renombre de la variante al repositorio', async () => {
+    const { service, repository } = makeService();
+    const renombre = {
+      modelo: '8291',
+      nombre: 'Curren 8291',
+      anterior: 'Brown',
+      nuevo: 'Café',
+    };
+
+    await service.renombrarEstilo(renombre);
+
+    expect(repository.renombrarEstilo).toHaveBeenCalledWith(renombre);
   });
 });

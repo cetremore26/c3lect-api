@@ -16,6 +16,7 @@ function makeService() {
     remove: jest.fn(),
     removeByOrderId: jest.fn(),
     modelosVendidos: jest.fn(),
+    renombrarEstilo: jest.fn().mockResolvedValue(0),
   };
   const uow = fakeUnitOfWork();
   const events = fakeEventBus();
@@ -29,6 +30,7 @@ const dtoBase = {
   cliente: 'Ana Gomez',
   marca: 'Rolex',
   modelo: 'Submariner',
+  estilo: 'Negro',
   precioVenta: 1000,
   costoProducto: 600,
   costoEnvio: 0,
@@ -80,16 +82,25 @@ describe('VentasService.create', () => {
     );
   });
 
-  it('publica VentaManualRegistrada con el estilo (null si viene vacío)', async () => {
+  it('publica VentaManualRegistrada con el estilo recortado', async () => {
     const { service, repository, events } = makeService();
     repository.create.mockResolvedValue({ id: 'venta-1' });
 
-    await service.create({ ...dtoBase, estilo: 'Black Gold' });
-    await service.create({ ...dtoBase, estilo: '  ' });
+    await service.create({ ...dtoBase, estilo: ' Black Gold ' });
 
     expect(events.of(VentaManualRegistrada).map((e) => e.venta.estilo)).toEqual(
-      ['Black Gold', null],
+      ['Black Gold'],
     );
+  });
+
+  it('sin estilo, rechaza sin escribir', async () => {
+    const { service, repository, uow } = makeService();
+
+    await expect(service.create({ ...dtoBase, estilo: '  ' })).rejects.toThrow(
+      'Indica el estilo de la venta.',
+    );
+    expect(uow.run).not.toHaveBeenCalled();
+    expect(repository.create).not.toHaveBeenCalled();
   });
 
   it('marca la venta como elegible para Meta solo con canal digital y celular', async () => {
@@ -237,5 +248,21 @@ describe('VentasService.remove', () => {
       'user-1',
     );
     expect(result).toEqual({ mensaje: 'Venta eliminada correctamente' });
+  });
+});
+
+describe('VentasService.renombrarEstilo', () => {
+  it('delega el renombre de la variante al repositorio', async () => {
+    const { service, repository } = makeService();
+    const renombre = {
+      modelo: '8291',
+      nombre: 'Curren 8291',
+      anterior: 'Brown',
+      nuevo: 'Café',
+    };
+
+    await service.renombrarEstilo(renombre);
+
+    expect(repository.renombrarEstilo).toHaveBeenCalledWith(renombre);
   });
 });

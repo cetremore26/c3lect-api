@@ -45,7 +45,7 @@ export class CompraCorregida implements DomainEvent {
       filaCambio: boolean;
       /** Cambió marca y/o modelo: el producto del catálogo se renombra. */
       identidadCambio: boolean;
-      /** Cambió el costo o el modelo: hay que tocar la tabla de precios. */
+      /** Cambió el costo, el modelo o el estilo: hay que tocar la tabla de precios. */
       actualizarPrecio: boolean;
     },
   ) {}

@@ -1,9 +1,14 @@
-import { NotFoundError } from '../../../shared/domain/domain-error';
+import {
+  BusinessRuleViolation,
+  ConflictError,
+  NotFoundError,
+} from '../../../shared/domain/domain-error';
 import { PreciosService } from './precios.service';
 
 const crearRepository = () => ({
   findAll: jest.fn(),
   findById: jest.fn(),
+  findByModeloEstilo: jest.fn().mockResolvedValue(null),
   create: jest.fn(),
   update: jest.fn(),
 });
@@ -69,6 +74,7 @@ describe('PreciosService', () => {
     const dto = {
       marca: 'Fossil',
       modelo: 'Grant',
+      estilo: ' Oro Rosa ',
       costoUnitario: 120000,
       costoAdicional: 25028,
       precioPublico: 250000,
@@ -102,11 +108,41 @@ describe('PreciosService', () => {
       );
     });
 
-    it('propaga el precio publico al catalogo usando marca mas modelo', async () => {
+    it('guarda el estilo recortado de la variante', async () => {
+      await service.create(dto);
+
+      expect(repository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ modelo: 'Grant', estilo: 'Oro Rosa' }),
+      );
+    });
+
+    it('sin estilo (o "N/A") se rechaza sin escribir', async () => {
+      await expect(
+        service.create({ ...dto, estilo: ' ' }),
+      ).rejects.toBeInstanceOf(BusinessRuleViolation);
+      await expect(
+        service.create({ ...dto, estilo: 'N/A' }),
+      ).rejects.toBeInstanceOf(BusinessRuleViolation);
+      expect(repository.create).not.toHaveBeenCalled();
+    });
+
+    it('una variante que ya tiene fila se rechaza con conflicto', async () => {
+      repository.findByModeloEstilo.mockResolvedValue({ id: 'otro' });
+
+      await expect(service.create(dto)).rejects.toBeInstanceOf(ConflictError);
+      expect(repository.findByModeloEstilo).toHaveBeenCalledWith(
+        'Grant',
+        'Oro Rosa',
+      );
+      expect(repository.create).not.toHaveBeenCalled();
+    });
+
+    it('propaga el precio publico a la variante del catalogo (marca mas modelo, estilo)', async () => {
       await service.create(dto);
 
       expect(catalog.actualizarPrecioPublico).toHaveBeenCalledWith(
         'Fossil Grant',
+        'Oro Rosa',
         250000,
       );
     });
@@ -135,6 +171,7 @@ describe('PreciosService', () => {
       id: 'p1',
       marca: 'Fossil',
       modelo: 'Grant',
+      estilo: 'Oro Rosa',
       costoUnitario: 100000,
       costoAdicional: 25028,
       precioPublico: 200000,
@@ -183,7 +220,7 @@ describe('PreciosService', () => {
       expect(catalog.actualizarPrecioPublico).not.toHaveBeenCalled();
     });
 
-    it('propaga usando la marca almacenada, no la del dto', async () => {
+    it('propaga a la variante almacenada (marca, modelo y estilo), no a la del dto', async () => {
       await service.update('p1', {
         precioPublico: 300000,
         marca: 'Casio',
@@ -191,6 +228,7 @@ describe('PreciosService', () => {
 
       expect(catalog.actualizarPrecioPublico).toHaveBeenCalledWith(
         'Fossil Grant',
+        'Oro Rosa',
         300000,
       );
     });

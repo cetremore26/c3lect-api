@@ -26,6 +26,18 @@ export type NuevaVenta = Omit<Venta, 'id' | 'createdAt' | 'orderId'> & {
   orderId?: string | null;
 };
 
+/**
+ * Variante renombrada en el catálogo: `modelo` es el modelo derivado del
+ * producto y `nombre` su nombre completo (marca + modelo), para las filas
+ * legadas guardadas con el nombre completo como modelo.
+ */
+export interface RenombreDeEstilo {
+  modelo: string;
+  nombre: string;
+  anterior: string;
+  nuevo: string;
+}
+
 // Único dueño de historical_sales. El stock ya no se toca desde aquí.
 export interface VentasRepositoryPort {
   findById(id: string): Promise<Venta | null>;
@@ -35,5 +47,7 @@ export interface VentasRepositoryPort {
   update(id: string, plan: VentaUpdatePlan): Promise<Venta>;
   remove(id: string): Promise<void>;
   removeByOrderId(orderId: string): Promise<void>;
-  modelosVendidos(): Promise<{ modelo: string }[]>;
+  modelosVendidos(): Promise<{ modelo: string; estilo: string | null }[]>;
+  /** Cambia el estilo de las ventas de la variante; devuelve cuántas. */
+  renombrarEstilo(renombre: RenombreDeEstilo): Promise<number>;
 }

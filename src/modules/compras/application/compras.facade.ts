@@ -10,7 +10,10 @@ export class ComprasFacade {
     private readonly comprasRepository: ComprasRepositoryPort,
   ) {}
 
-  /** Todas las compras, para recalcular inventario desde el histórico. */
+  /**
+   * Todas las compras en orden cronológico, para recalcular inventario desde
+   * el histórico.
+   */
   listarParaInventario() {
     return this.comprasRepository.findAllParaInventario();
   }

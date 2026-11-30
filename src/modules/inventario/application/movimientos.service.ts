@@ -2,7 +2,10 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EVENT_BUS } from '../../../shared/application/ports/event-bus.port';
 import type { EventBusPort } from '../../../shared/application/ports/event-bus.port';
 import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
-import { normalizarEstilo } from '../../../shared/domain/estilo.util';
+import {
+  mismoEstilo,
+  normalizarEstilo,
+} from '../../../shared/domain/estilo.util';
 import { combineMarcaModelo } from '../../../shared/domain/marca-modelo.util';
 import {
   MercanciaIngresada,
@@ -77,10 +80,14 @@ export class MovimientosService {
         );
       }
 
+      // Ventas guarda la variante de la fila que salió (marca, modelo y estilo
+      // tal como los escribe inventario; estilo null si salió de una fila
+      // legada sin estilo): así el recálculo cuenta la venta en la misma
+      // variante que la compra, aunque el producto escriba el modelo distinto.
       despachadas.push({
-        marca: linea.marca,
-        modelo: linea.modelo,
-        estilo: normalizarEstilo(linea.estilo) || null,
+        marca: item.marca ?? linea.marca,
+        modelo: item.modelo,
+        estilo: estiloDeFila(item),
         cantidad: linea.cantidad,
         precioUnitario: linea.precioUnitario,
         costoUnitario: item.costoUnitario,
@@ -119,6 +126,14 @@ export class MovimientosService {
   async salidaPorVentaManual(ref: VarianteRef): Promise<void> {
     const item = await this.filaParaSacar(ref, ref.modelo);
     if (!item) return; // modelo no rastreado: no se toca stock
+    // La venta manual se guarda con el estilo que escribió el admin: si cae
+    // en una fila legada sin estilo, ese estilo no existe en compras y el
+    // recálculo no la podría contar.
+    if (estiloDeFila(item) === null) {
+      throw new BusinessRuleViolation(
+        `${combineMarcaModelo(ref.marca, ref.modelo)} tiene stock sin estilo en inventario: corrige su estilo antes de venderlo.`,
+      );
+    }
 
     const restante = await this.inventario.descontar(item.id, 1);
     if (restante === null) {
@@ -160,7 +175,7 @@ export class MovimientosService {
   }): Promise<void> {
     if (c.filaCambio) {
       // Antes de mover stock de la fila anterior.
-      await this.exigirEstiloSiDesglosado(c.nueva);
+      this.exigirEstilo(c.nueva);
       const anterior = await this.inventario.ajustarStockPorModelo(
         c.anterior.modelo,
         normalizarEstilo(c.anterior.estilo),
@@ -234,33 +249,19 @@ export class MovimientosService {
   }
 
   /**
-   * Suma la compra a su fila. Un modelo nunca queda con la fila sin estilo y
-   * filas con estilo a la vez: si la compra trae un estilo y el modelo tiene
-   * fila `''`, esa fila se resuelve primero (ver `repartirSinEstilo`). Y al
-   * revés: sin estilo en un modelo desglosado se rechaza, para no recrear la
-   * fila `''`.
+   * Suma la compra a su fila. Toda compra trae estilo (compras lo exige):
+   * se verifica otra vez aquí para que inventario nunca cree una fila `''`.
+   * Si el modelo aún tiene una fila legada `''`, se resuelve primero (ver
+   * `repartirSinEstilo`) para no dejarlo con filas con y sin estilo a la vez.
    */
   private async ingresar(data: IngresoData): Promise<void> {
-    if (normalizarEstilo(data.estilo) !== '') {
-      await this.repartirSinEstilo(data);
-    } else {
-      await this.exigirEstiloSiDesglosado(data);
-    }
+    this.exigirEstilo(data);
+    await this.repartirSinEstilo(data);
     await this.inventario.registrarIngreso(data);
   }
 
-  /**
-   * Un modelo con filas solo con estilo (sin fila `''`) exige estilo al
-   * ingresar (regla 3 de `elegirFila`). Modelos con fila `''` o no rastreados
-   * pasan sin cambio.
-   */
-  private async exigirEstiloSiDesglosado(data: IngresoData): Promise<void> {
-    if (normalizarEstilo(data.estilo) !== '') return;
-    const filas = await this.inventario.filasDelModelo(
-      data.modelo,
-      data.modelo,
-    );
-    if (elegirFila(filas, null).tipo === 'falta-estilo') {
+  private exigirEstilo(data: IngresoData): void {
+    if (normalizarEstilo(data.estilo) === '') {
       throw new BusinessRuleViolation(
         `Indica el estilo de ${combineMarcaModelo(data.marca, data.modelo)}.`,
       );
@@ -268,6 +269,12 @@ export class MovimientosService {
   }
 
   /**
+   * Solo para filas legadas: con el estilo obligatorio ningún ingreso crea
+   * una fila `''`, pero un modelo de antes puede tener una hasta que el
+   * script de datos la corrija. Se conserva para que una compra de ese
+   * modelo no lo deje con filas con y sin estilo a la vez (el "estado
+   * mixto"); sin filas `''` no hace nada.
+   *
    * Sin stock, la fila sin estilo se borra. Con stock, el admin debe decir de
    * qué estilo son esas unidades (`estiloExistente`) y la fila pasa a ser la
    * de ese estilo; su variante vuelve a quedar disponible.
@@ -370,6 +377,37 @@ export class MovimientosService {
         }),
       );
     }
+  }
+
+  /**
+   * El catálogo renombró el estilo de una variante: su fila de inventario
+   * pasa a llamarse igual, con el mismo stock. Si el modelo ya tiene otra
+   * fila con el estilo nuevo se rechaza (y se revierte el cambio del
+   * producto): juntar dos variantes no es un renombre. Una variante sin fila
+   * (sin compras) no tiene nada que renombrar.
+   */
+  async renombrarEstilo(renombre: {
+    modelo: string;
+    nombre: string;
+    anterior: string;
+    nuevo: string;
+  }): Promise<void> {
+    const filas = await this.inventario.filasDelModelo(
+      renombre.modelo,
+      renombre.nombre,
+    );
+    const fila = filas.find((f) => mismoEstilo(f.estilo, renombre.anterior));
+    if (!fila) return;
+    if (
+      filas.some(
+        (f) => f.id !== fila.id && mismoEstilo(f.estilo, renombre.nuevo),
+      )
+    ) {
+      throw new BusinessRuleViolation(
+        `${renombre.nombre} ya tiene stock registrado del estilo ${renombre.nuevo}: no se puede renombrar ${renombre.anterior} a ese estilo.`,
+      );
+    }
+    await this.inventario.asignarEstilo(fila.id, renombre.nuevo);
   }
 
   private async publicarIngreso(

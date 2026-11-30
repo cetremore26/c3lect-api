@@ -4,6 +4,7 @@ import {
   normalizarEstilo,
 } from '../../../../shared/domain/estilo.util';
 import { PrismaTransactionHost } from '../../../../shared/infrastructure/prisma/prisma-transaction.host';
+import { planSeed } from '../../domain/inventario.util';
 import {
   IngresoData,
   InventarioItem,
@@ -34,11 +35,15 @@ export class InventarioRepository implements InventarioRepositoryPort {
     modelo: string,
     estilo: string,
   ): Promise<InventarioItem | null> {
-    const filas = await this.db.client.inventarioMaestro.findMany({
-      where: { modelo },
-      orderBy: { createdAt: 'asc' },
-    });
-    return filas.find((f) => mismoEstilo(f.estilo, estilo)) ?? null;
+    // Modelo y estilo sin distinguir mayúsculas; si hubiera dos filas que solo
+    // difieren en eso, primero la del modelo escrito igual.
+    const filas = (
+      await this.db.client.inventarioMaestro.findMany({
+        where: { modelo: { equals: modelo.trim(), mode: 'insensitive' } },
+        orderBy: { createdAt: 'asc' },
+      })
+    ).filter((f) => mismoEstilo(f.estilo, estilo));
+    return filas.find((f) => f.modelo === modelo) ?? filas[0] ?? null;
   }
 
   async filasDelModelo(
@@ -86,12 +91,13 @@ export class InventarioRepository implements InventarioRepositoryPort {
   }
 
   async registrarIngreso(data: IngresoData): Promise<void> {
-    // Si ya hay una fila del mismo estilo escrito distinto ('Black Silver' vs
-    // 'black silver '), el upsert apunta a esa con su estilo guardado.
+    // Si ya hay una fila de la variante escrita distinto ('Black Silver' vs
+    // 'black silver '), el upsert apunta a esa con su modelo y estilo guardados.
     const existente = await this.findByModeloEstilo(data.modelo, data.estilo);
     const estilo = existente?.estilo ?? normalizarEstilo(data.estilo);
+    const modelo = existente?.modelo ?? data.modelo;
     await this.db.client.inventarioMaestro.upsert({
-      where: { modelo_estilo: { modelo: data.modelo, estilo } },
+      where: { modelo_estilo: { modelo, estilo } },
       update: {
         marca: data.marca,
         stock: { increment: data.cantidad },
@@ -100,7 +106,7 @@ export class InventarioRepository implements InventarioRepositoryPort {
       },
       create: {
         marca: data.marca,
-        modelo: data.modelo,
+        modelo,
         estilo,
         stock: data.cantidad,
         costoUnitario: data.costoUnitario,
@@ -145,53 +151,42 @@ export class InventarioRepository implements InventarioRepositoryPort {
     await this.db.client.inventarioMaestro.delete({ where: { id } });
   }
 
-  async modelosDesglosados(): Promise<string[]> {
-    const filas = await this.db.client.inventarioMaestro.findMany({
-      where: { estilo: { not: '' } },
-      select: { modelo: true, estilo: true },
-    });
-    return [
-      ...new Set(
-        filas
-          .filter((f) => normalizarEstilo(f.estilo) !== '')
-          .map((f) => f.modelo),
-      ),
-    ];
-  }
-
-  async applySeed(modelosActivos: string[], filas: SeedRow[]): Promise<number> {
+  async applySeed(filas: SeedRow[]): Promise<number> {
     const client = this.db.client;
-    const desglosados = await this.modelosDesglosados();
-    // Solo filas sin estilo, y nunca de un modelo desglosado (el nombre se
-    // compara sin distinguir mayúsculas, como filasDelModelo).
-    await client.inventarioMaestro.deleteMany({
-      where: {
-        estilo: '',
-        modelo: { notIn: modelosActivos },
-        NOT: desglosados.map((m) => ({
-          modelo: { equals: m, mode: 'insensitive' as const },
-        })),
-      },
+    const existentes = await client.inventarioMaestro.findMany({
+      select: { id: true, modelo: true, estilo: true },
     });
 
-    for (const fila of filas) {
-      await client.inventarioMaestro.upsert({
-        where: { modelo_estilo: { modelo: fila.modelo, estilo: '' } },
-        update: {
-          marca: fila.marca,
-          stock: fila.stock,
-          costoUnitario: fila.costoUnitario,
-          categoria: fila.categoria,
-        },
-        create: {
-          marca: fila.marca,
-          modelo: fila.modelo,
-          estilo: '',
-          stock: fila.stock,
-          costoUnitario: fila.costoUnitario,
-          categoria: fila.categoria,
-        },
+    // Primero se decide a qué fila existente va cada variante (planSeed),
+    // luego se borran las sobrantes y al final se escribe: así renombrar
+    // 'black gold' a 'Black Gold' nunca choca con el índice único.
+    const { destinos, sobrantes } = planSeed(existentes, filas);
+    const plan = filas.map((fila, i) => ({ fila, id: destinos[i] }));
+
+    if (sobrantes.length > 0) {
+      await client.inventarioMaestro.deleteMany({
+        where: { id: { in: sobrantes } },
       });
+    }
+
+    for (const { fila, id } of plan) {
+      const datos = {
+        marca: fila.marca,
+        estilo: normalizarEstilo(fila.estilo),
+        stock: fila.stock,
+        costoUnitario: fila.costoUnitario,
+        categoria: fila.categoria,
+      };
+      if (id) {
+        await client.inventarioMaestro.update({
+          where: { id },
+          data: { modelo: fila.modelo, ...datos },
+        });
+      } else {
+        await client.inventarioMaestro.create({
+          data: { modelo: fila.modelo, ...datos },
+        });
+      }
     }
     return filas.length;
   }
@@ -206,7 +201,7 @@ export class InventarioRepository implements InventarioRepositoryPort {
 
   private filasInsensitive(modelo: string): Promise<InventarioItem[]> {
     return this.db.client.inventarioMaestro.findMany({
-      where: { modelo: { equals: modelo, mode: 'insensitive' } },
+      where: { modelo: { equals: modelo.trim(), mode: 'insensitive' } },
       orderBy: [{ estilo: 'asc' }, { createdAt: 'asc' }],
     });
   }

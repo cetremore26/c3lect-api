@@ -165,11 +165,14 @@ export class ProductsRepository implements ProductsRepositoryPort {
     return { where: { id: { in: ids } }, coincidentes: ids.length };
   }
 
-  async setPrecioPorNombre(nombre: string, precio: number): Promise<void> {
-    await this.db.client.product.updateMany({
-      where: porNombre(nombre),
-      data: { precio },
-    });
+  async setPrecioPorNombre(
+    nombre: string,
+    precio: number,
+    estilo?: string | null,
+  ): Promise<void> {
+    const { where, coincidentes } = await this.porNombreYEstilo(nombre, estilo);
+    if (coincidentes === 0) return;
+    await this.db.client.product.updateMany({ where, data: { precio } });
   }
 
   async renombrar(

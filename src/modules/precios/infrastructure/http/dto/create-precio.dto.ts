@@ -1,6 +1,13 @@
 import type { CreatePrecioCommand } from '../../../application/precios.service';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import {
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 export class CreatePrecioDto implements CreatePrecioCommand {
   @ApiProperty()
@@ -12,6 +19,12 @@ export class CreatePrecioDto implements CreatePrecioCommand {
   @IsString()
   @MaxLength(150)
   modelo: string;
+
+  @ApiProperty({ description: 'Estilo de la variante (obligatorio)' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  estilo: string;
 
   @ApiProperty()
   @IsInt()

@@ -75,15 +75,15 @@ adaptador, y TypeScript avisa si DTO y comando se desincronizan.
 | Contexto | Módulo(s) | Tablas | Publica | Escucha |
 |---|---|---|---|---|
 | Identidad | `auth`, `users`, `account` | `users`, `addresses`, `refresh_tokens`, `otp_codes`, `password_resets` | `UsuarioRegistrado`, `CodigoDeAccesoSolicitado`, `RestablecimientoDeClaveSolicitado` | — |
-| Catálogo | `products` | `productos` | — | `StockAgotado`, `StockRepuesto`, `MercanciaIngresada` |
+| Catálogo | `products` | `productos` | `EstiloDeProductoRenombrado` | `StockAgotado`, `StockRepuesto`, `MercanciaIngresada` |
 | Precios | `precios` | `calculo_precios` | — | `CompraRegistrada`, `CompraCorregida`, `InventarioRecalculado` |
 | Marcas | `marcas` | — (lee catálogo y compras) | — | — |
 | Promociones | `promotions` | `promotions` | — | — |
 | Pedidos | `orders` | `orders`, `order_items`, `shipping_info`, `order_status_history` | `PedidoCreado`, `PedidoConfirmado`, `ConfirmacionDePedidoRevertida`, `EstadoDePedidoCambiado` | `UsuarioRegistrado` |
 | Pagos | `payments` | `payments` | `PagoAprobado`, `PagoSinPedido`, `PagoDuplicado`, `PagoReembolsado` | — |
-| Inventario | `inventario` | `inventario_maestro` | `StockAgotado`, `StockRepuesto`, `MercanciaIngresada`, `SalidaPorPedidoRegistrada`, `InventarioRecalculado` | `PedidoConfirmado`, `VentasDePedidoAnuladas`, `VentaManualRegistrada`, `VentaEliminada`, `CompraRegistrada`, `CompraCorregida` |
-| Ventas | `ventas` | `historical_sales` | `VentaManualRegistrada`, `VentaEliminada`, `VentasDePedidoAnuladas` | `SalidaPorPedidoRegistrada`, `ConfirmacionDePedidoRevertida` |
-| Compras | `compras` | `purchases` | `CompraRegistrada`, `CompraCorregida` | — |
+| Inventario | `inventario` | `inventario_maestro` | `StockAgotado`, `StockRepuesto`, `MercanciaIngresada`, `SalidaPorPedidoRegistrada`, `InventarioRecalculado` | `PedidoConfirmado`, `VentasDePedidoAnuladas`, `VentaManualRegistrada`, `VentaEliminada`, `CompraRegistrada`, `CompraCorregida`, `EstiloDeProductoRenombrado` |
+| Ventas | `ventas` | `historical_sales` | `VentaManualRegistrada`, `VentaEliminada`, `VentasDePedidoAnuladas` | `SalidaPorPedidoRegistrada`, `ConfirmacionDePedidoRevertida`, `EstiloDeProductoRenombrado` |
+| Compras | `compras` | `purchases` | `CompraRegistrada`, `CompraCorregida` | `EstiloDeProductoRenombrado` |
 | Gastos | `gastos` | `expenses` | — | — |
 | Reseñas | `resenas` | `resenas` | — | — (consulta pedidos e identidad por sus fachadas) |
 | Auditoría | `audit` | `audit_log` | — | — (expone el puerto global `AUDIT_LOG`) |
@@ -159,6 +159,44 @@ Supabase) no deben tocar nada interno:
 migración con las dos existentes), y agrégala a la lista de vistas permitidas
 del int-spec (si no, el test falla). Una vista simple es actualizable, así que sin el `REVOKE`
 quedaría abierta a escrituras.
+
+## Estilo de las variantes
+
+Cada producto del catálogo es una variante (modelo + estilo: color en
+relojes, familia olfativa en perfumes, color en accesorios). El estilo es su
+identidad en inventario (`inventario_maestro`), precios (`calculo_precios`),
+compras y ventas: hay una fila de inventario y una de precios por modelo y
+estilo. **Todo lleva estilo, sin excepción de categoría.** Una fila con
+estilo `''` es un dato anterior a esta regla y hay que corregirlo; mientras
+exista, `elegirFila` la sigue usando para no frenar pedidos.
+
+- Toda compra (`exigirEstiloDeCompra`), venta manual (`exigirEstiloDeVenta`),
+  producto del catálogo (`exigirEstiloDeProducto`) y precio exige estilo.
+  "N/A" no es un estilo: `normalizarEstilo` lo trata como vacío.
+- Modelo y estilo se comparan siempre recortados y sin distinguir
+  mayúsculas (`mismoModelo`, `mismoEstilo` en `shared/domain/estilo.util.ts`)
+  en inventario, precios, compras, ventas y el recálculo. Las ventas de un
+  pedido guardan marca, modelo y estilo de la fila de inventario que salió;
+  una venta cuyo modelo solo coincide con sus compras ignorando mayúsculas es
+  un problema del recálculo, no se suma en silencio.
+- Recalcular inventario (`InventarioService.seed`) calcula el stock de cada
+  variante como lo comprado menos lo vendido de ese modelo y estilo. Si el
+  histórico no cuadra (compras o ventas sin estilo, ventas de un estilo sin
+  compras, más vendidas que compradas) no escribe nada y devuelve la lista de
+  problemas.
+- Las ventas de un pedido guardan el estilo de la fila de inventario que
+  salió; una venta manual de un modelo con stock sin estilo se rechaza.
+- Cambiar el estilo de un producto (`UpdateProductUseCase`) publica
+  `EstiloDeProductoRenombrado` `in-transaction`: inventario y precios
+  renombran su fila, y compras y ventas su histórico. Si el modelo ya tiene
+  fila del estilo nuevo, o si otro producto del mismo nombre ya lo usa, se
+  rechaza y no cambia nada.
+- `GET /inventario/productos-sin-conectar` (admin) lista los productos del
+  catálogo sin fila de inventario para su modelo y estilo, por el mismo
+  camino que un pedido (`conexion-catalogo.ts`). Inventario lee el catálogo
+  por el puerto `CATALOGO_PRODUCTOS` (`CatalogFacade.variantes`) y no al
+  revés: products → inventario cerraría el ciclo
+  inventario → ventas → precios → products.
 
 ## Consultas vs. efectos entre contextos
 
