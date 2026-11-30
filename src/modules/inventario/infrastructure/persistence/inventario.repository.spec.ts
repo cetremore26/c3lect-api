@@ -126,6 +126,25 @@ describe('InventarioRepository por estilo', () => {
     ]);
   });
 
+  it('el modelo escrito con otras mayusculas usa la fila existente, no crea otra', async () => {
+    const { repo, filas } = makeRepo([
+      { modelo: 'Yara', estilo: 'Dulce', stock: 1 },
+    ]);
+
+    await repo.registrarIngreso({
+      ...ingreso,
+      modelo: 'yara',
+      estilo: 'dulce',
+    });
+
+    expect(filas.map((f) => [f.modelo, f.estilo, f.stock])).toEqual([
+      ['Yara', 'Dulce', 3],
+    ]);
+    await expect(repo.findByModeloEstilo(' YARA ', 'Dulce')).resolves.toBe(
+      filas[0],
+    );
+  });
+
   it('registrarIngreso sin estilo usa la fila vacía', async () => {
     const { repo, filas } = makeRepo([{ estilo: '', stock: 1 }]);
 

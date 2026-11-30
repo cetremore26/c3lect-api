@@ -20,13 +20,31 @@ export class CatalogFacade {
 
   /**
    * El precio público de la tabla de precios es el que se muestra y cobra en
-   * la tienda: se propaga a todas las variantes con ese nombre.
+   * la tienda: se aplica a la variante de ese nombre y estilo (sin estilo, a
+   * todas las del nombre).
    */
-  actualizarPrecioPublico(nombreCompleto: string, precio: number) {
-    return this.products.setPrecioPorNombre(nombreCompleto, precio);
+  actualizarPrecioPublico(
+    nombreCompleto: string,
+    estilo: string,
+    precio: number,
+  ) {
+    return this.products.setPrecioPorNombre(nombreCompleto, precio, estilo);
   }
 
   marcas(): Promise<string[]> {
     return this.products.findMarcas();
+  }
+
+  /** Todas las variantes del catálogo (publicadas o no), con su identidad. */
+  async variantes(): Promise<
+    { id: string; nombre: string; marca: string | null; estilo: string }[]
+  > {
+    const productos = await this.products.findAll({}, {});
+    return productos.map((p) => ({
+      id: p.id,
+      nombre: p.nombre,
+      marca: p.marca,
+      estilo: p.estilo,
+    }));
   }
 }

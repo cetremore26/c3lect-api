@@ -116,13 +116,11 @@ describe('ProductsService.findAll', () => {
 });
 
 describe('ProductsService escrituras', () => {
-  it('update/remove lanzan NotFoundError si el producto no existe', async () => {
+  it('remove lanza NotFoundError si el producto no existe', async () => {
     const { service, repo } = makeService();
     repo.findById.mockResolvedValue(null);
 
-    await expect(service.update('x', {})).rejects.toThrow(NotFoundError);
     await expect(service.remove('x')).rejects.toThrow(NotFoundError);
-    expect(repo.update).not.toHaveBeenCalled();
     expect(repo.remove).not.toHaveBeenCalled();
   });
 
@@ -130,7 +128,7 @@ describe('ProductsService escrituras', () => {
     const { service, repo, audit } = makeService();
     repo.create.mockResolvedValue({ id: 'r-rolex-sub', display: 'Rolex Sub' });
 
-    await service.create({} as any, 'admin-1');
+    await service.create({ estilo: 'Negro' } as any, 'admin-1');
 
     expect(audit.log).toHaveBeenCalledWith(
       'CREAR',
@@ -143,23 +141,12 @@ describe('ProductsService escrituras', () => {
 });
 
 describe('ProductsService ocultoPorAdmin', () => {
-  it('update fija ocultoPorAdmin al cambiar disponible', async () => {
+  it('create sin estilo se rechaza sin escribir', async () => {
     const { service, repo } = makeService();
-    repo.findById.mockResolvedValue({ id: 'p1', disponible: true });
-    repo.update.mockResolvedValue({ id: 'p1', display: 'X' });
-    await service.update('p1', { disponible: false });
-    expect(repo.update).toHaveBeenCalledWith('p1', {
-      disponible: false,
-      ocultoPorAdmin: true,
-    });
-  });
-
-  it('update sin cambio de disponible no toca ocultoPorAdmin', async () => {
-    const { service, repo } = makeService();
-    repo.findById.mockResolvedValue({ id: 'p1', disponible: false });
-    repo.update.mockResolvedValue({ id: 'p1', display: 'X' });
-    await service.update('p1', { disponible: false, precio: 100 });
-    expect(repo.update.mock.calls[0][1]).not.toHaveProperty('ocultoPorAdmin');
+    await expect(
+      service.create({ estilo: ' ' } as any, 'admin-1'),
+    ).rejects.toThrow('Indica el estilo del producto');
+    expect(repo.create).not.toHaveBeenCalled();
   });
 
   it('create con disponible=false nace oculto por el admin', async () => {

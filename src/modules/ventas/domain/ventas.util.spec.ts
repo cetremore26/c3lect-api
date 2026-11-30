@@ -3,8 +3,22 @@ import {
   agruparUnidadesPorModelo,
   calcularSaldoPendiente,
   esElegibleParaMetaOffline,
+  exigirEstiloDeVenta,
   planVentaUpdate,
 } from './ventas.util';
+
+describe('exigirEstiloDeVenta', () => {
+  it('toda venta manual lleva estilo', () => {
+    expect(() => exigirEstiloDeVenta('')).toThrow(BusinessRuleViolation);
+    expect(() => exigirEstiloDeVenta(undefined)).toThrow(
+      'Indica el estilo de la venta.',
+    );
+    expect(() => exigirEstiloDeVenta('Negro')).not.toThrow();
+    expect(() => exigirEstiloDeVenta('N/A')).toThrow(
+      'Indica el estilo de la venta.',
+    );
+  });
+});
 
 describe('calcularSaldoPendiente', () => {
   it('resta el abono al precio', () => {

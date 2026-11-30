@@ -67,7 +67,11 @@ export class SalidaPorPedidoRegistrada implements DomainEvent {
       orderId: string;
       cliente: string;
       celular: string | null;
-      /** `estilo` es el del producto vendido (lo guarda ventas). */
+      /**
+       * Marca, modelo y estilo son los de la fila de inventario que salió
+       * (estilo `null` si era una fila legada sin estilo): ventas los guarda
+       * así para que el recálculo cuente la venta en esa variante.
+       */
       lineas: (VarianteRef & {
         cantidad: number;
         precioUnitario: number;
@@ -84,9 +88,11 @@ export class InventarioRecalculado implements DomainEvent {
 
   constructor(
     readonly recalculo: {
-      modelosActivos: string[];
-      /** Precios calcula su costo total a partir del costo unitario. */
-      filas: (ModeloRef & { costoUnitario: number })[];
+      /**
+       * Una por variante (modelo, estilo) con compras, con el costo de su
+       * compra más reciente: precios calcula su costo total a partir de él.
+       */
+      variantes: (ModeloRef & { estilo: string; costoUnitario: number })[];
     },
   ) {}
 }

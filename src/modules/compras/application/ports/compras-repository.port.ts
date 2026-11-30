@@ -22,6 +22,18 @@ export interface NewCompraData {
   categoria: string;
 }
 
+/**
+ * Variante renombrada en el catálogo: `modelo` es el modelo derivado del
+ * producto y `nombre` su nombre completo (marca + modelo), para las filas
+ * legadas guardadas con el nombre completo como modelo.
+ */
+export interface RenombreDeEstilo {
+  modelo: string;
+  nombre: string;
+  anterior: string;
+  nuevo: string;
+}
+
 // Único dueño de la tabla purchases. Stock, precios y catálogo reaccionan a
 // CompraRegistrada / CompraCorregida en sus propios módulos.
 export interface ComprasRepositoryPort {
@@ -31,8 +43,10 @@ export interface ComprasRepositoryPort {
   findAllParaInventario(): Promise<
     Pick<
       Compra,
-      'marca' | 'modelo' | 'cantidad' | 'costoUnitario' | 'categoria'
+      'marca' | 'modelo' | 'estilo' | 'cantidad' | 'costoUnitario' | 'categoria'
     >[]
   >;
   findMarcas(): Promise<string[]>;
+  /** Cambia el estilo de las compras de la variante; devuelve cuántas. */
+  renombrarEstilo(renombre: RenombreDeEstilo): Promise<number>;
 }

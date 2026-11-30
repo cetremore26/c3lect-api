@@ -137,4 +137,26 @@ describe('ProductsRepository por estilo', () => {
     const { repo } = make();
     expect(await repo.habilitarPorNombre('Curren 8365', 'black gold')).toBe(1);
   });
+
+  it('el precio público con estilo va solo a esa variante; sin coincidencias no escribe', async () => {
+    const { prisma, repo } = make();
+    await repo.setPrecioPorNombre('Curren 8365', 139000, 'Black Silver ');
+    expect(prisma.product.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['silver'] } },
+      data: { precio: 139000 },
+    });
+
+    prisma.product.updateMany.mockClear();
+    await repo.setPrecioPorNombre('Curren 8365', 1, 'Rojo');
+    expect(prisma.product.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('el precio público sin estilo (fila legada) va a todas las variantes del nombre', async () => {
+    const { prisma, repo } = make();
+    await repo.setPrecioPorNombre('Curren 8365', 139000, '');
+    expect(prisma.product.updateMany).toHaveBeenCalledWith({
+      where: { nombre: { equals: 'Curren 8365', mode: 'insensitive' } },
+      data: { precio: 139000 },
+    });
+  });
 });

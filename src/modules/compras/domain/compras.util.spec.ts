@@ -1,4 +1,26 @@
-import { costoTotalCompra, planCompraUpdate } from './compras.util';
+import {
+  costoTotalCompra,
+  exigirEstiloDeCompra,
+  planCompraUpdate,
+} from './compras.util';
+
+describe('exigirEstiloDeCompra', () => {
+  it('toda compra exige estilo, también los accesorios', () => {
+    expect(() => exigirEstiloDeCompra(' ')).toThrow(
+      'Indica el estilo de la compra.',
+    );
+    expect(() => exigirEstiloDeCompra(null)).toThrow(
+      'Indica el estilo de la compra.',
+    );
+    expect(() => exigirEstiloDeCompra('Negro')).not.toThrow();
+  });
+
+  it('"N/A" no es un estilo', () => {
+    expect(() => exigirEstiloDeCompra(' n/a ')).toThrow(
+      'Indica el estilo de la compra.',
+    );
+  });
+});
 
 describe('costoTotalCompra', () => {
   it('multiplica cantidad por costo unitario', () => {
@@ -14,7 +36,7 @@ describe('planCompraUpdate', () => {
     cantidad: 5,
     costoUnitario: 900,
     categoria: 'Reloj',
-    estilo: '',
+    estilo: 'Negro',
   };
 
   it('sin dto, conserva todos los valores existentes', () => {
@@ -75,7 +97,7 @@ describe('planCompraUpdate', () => {
     expect(sinFecha.fecha).toBe(existente.fecha);
   });
 
-  it('cambiar el estilo marca filaCambio pero no identidadCambio ni precios', () => {
+  it('cambiar el estilo marca filaCambio y precios, pero no identidadCambio', () => {
     const plan = planCompraUpdate(
       { ...existente, estilo: 'Café' },
       { estilo: 'Gris' },
@@ -83,7 +105,7 @@ describe('planCompraUpdate', () => {
     expect(plan.estilo).toBe('Gris');
     expect(plan.filaCambio).toBe(true);
     expect(plan.identidadCambio).toBe(false);
-    expect(plan.actualizarPrecio).toBe(false);
+    expect(plan.actualizarPrecio).toBe(true);
   });
 
   it('el estilo se compara sin mayusculas ni espacios', () => {
@@ -99,5 +121,14 @@ describe('planCompraUpdate', () => {
     const plan = planCompraUpdate({ ...existente, estilo: 'Café' }, {});
     expect(plan.estilo).toBe('Café');
     expect(plan.filaCambio).toBe(false);
+  });
+
+  it('al editar, quitar el estilo se rechaza; un accesorio conserva el suyo', () => {
+    expect(() => planCompraUpdate(existente, { estilo: '' })).toThrow(
+      'Indica el estilo de la compra.',
+    );
+    expect(planCompraUpdate(existente, { categoria: 'Accesorio' }).estilo).toBe(
+      'Negro',
+    );
   });
 });

@@ -89,41 +89,41 @@ describeDb('InventarioRepository (integración)', () => {
     });
   });
 
-  it('applySeed no borra ni pisa un modelo desglosado por estilo y sí recalcula el resto', async () => {
+  it('applySeed deja exactamente las variantes dadas: actualiza, renombra mayúsculas, crea y borra el resto', async () => {
     const id = randomUUID().slice(0, 8);
-    const desglosado = `INT-D-${id}`;
-    const plano = `INT-P-${id}`;
+    const modelo = `INT-D-${id}`;
+    const accesorio = `INT-A-${id}`;
     const huerfano = `INT-H-${id}`;
     await enTransaccionRevertida(async () => {
-      await repo.registrarIngreso(ingreso(desglosado, 'Black Gold', 3));
-      await repo.registrarIngreso(ingreso(desglosado, 'Black Silver', 2));
-      await repo.registrarIngreso(ingreso(plano, '', 1));
-      await repo.registrarIngreso(ingreso(huerfano, '', 1));
+      await repo.registrarIngreso(ingreso(modelo, 'black gold', 3));
+      await repo.registrarIngreso(ingreso(modelo, 'Black Silver', 2));
+      await repo.registrarIngreso(ingreso(huerfano, 'Azul', 1));
 
-      const n = await repo.applySeed(
-        [plano],
-        [
-          {
-            modelo: plano,
-            marca: 'Curren',
-            stock: 9,
-            costoUnitario: 100,
-            categoria: 'Reloj',
-          },
-        ],
-      );
-
-      expect(n).toBe(1);
-      const filas = await host.client.inventarioMaestro.findMany({
-        where: { modelo: { in: [desglosado, plano, huerfano] } },
+      const fila = (m: string, estilo: string, stock: number) => ({
+        modelo: m,
+        estilo,
+        marca: 'Curren',
+        stock,
+        costoUnitario: 100,
+        categoria: 'Reloj',
       });
-      const stock = (m: string, e: string) =>
-        filas.find((f) => f.modelo === m && f.estilo === e)?.stock;
-      expect(stock(desglosado, 'Black Gold')).toBe(3);
-      expect(stock(desglosado, 'Black Silver')).toBe(2);
-      expect(stock(plano, '')).toBe(9);
-      expect(stock(huerfano, '')).toBeUndefined();
-      expect(await repo.modelosDesglosados()).toContain(desglosado);
+      const n = await repo.applySeed([
+        fila(modelo, 'Black Gold', 1),
+        fila(modelo, 'Café', 4),
+        fila(accesorio, 'Negro', 2),
+      ]);
+
+      expect(n).toBe(3);
+      const filas = await host.client.inventarioMaestro.findMany({
+        where: { modelo: { in: [modelo, accesorio, huerfano] } },
+      });
+      expect(filas.map((f) => [f.modelo, f.estilo, f.stock]).sort()).toEqual(
+        [
+          [accesorio, 'Negro', 2],
+          [modelo, 'Black Gold', 1],
+          [modelo, 'Café', 4],
+        ].sort(),
+      );
     });
   });
 

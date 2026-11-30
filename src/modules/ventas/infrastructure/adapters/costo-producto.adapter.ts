@@ -6,7 +6,11 @@ import { PreciosFacade } from '../../../precios/public-api';
 export class CostoProductoAdapter implements CostoProductoPort {
   constructor(private readonly precios: PreciosFacade) {}
 
-  costoTotal(modelo: string, costoUnitario: number): Promise<number> {
-    return this.precios.costoTotal(modelo, costoUnitario);
+  costoTotal(
+    modelo: string,
+    estilo: string | null,
+    costoUnitario: number,
+  ): Promise<number> {
+    return this.precios.costoTotal(modelo, estilo, costoUnitario);
   }
 }

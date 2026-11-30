@@ -11,8 +11,9 @@ function makeService() {
   const events = fakeEventBus();
   // Por defecto, precios da el costo unitario + 25028 de empaque y envío.
   const costos = {
-    costoTotal: jest.fn((_modelo: string, costoUnitario: number) =>
-      Promise.resolve(costoUnitario + 25028),
+    costoTotal: jest.fn(
+      (_modelo: string, _estilo: string | null, costoUnitario: number) =>
+        Promise.resolve(costoUnitario + 25028),
     ),
   };
   const service = new VentasDePedidoService(repo as any, events, costos);
@@ -99,7 +100,7 @@ describe('VentasDePedidoService', () => {
         {
           marca: 'Fossil',
           modelo: 'BQ1420',
-          estilo: null,
+          estilo: 'Oro Rosa',
           cantidad: 1,
           precioUnitario: 636650,
           costoUnitario: 458000,
@@ -107,7 +108,11 @@ describe('VentasDePedidoService', () => {
       ],
     });
 
-    expect(costos.costoTotal).toHaveBeenCalledWith('BQ1420', 458000);
+    expect(costos.costoTotal).toHaveBeenCalledWith(
+      'BQ1420',
+      'Oro Rosa',
+      458000,
+    );
     const [filas] = repo.createMany.mock.calls[0];
     expect(filas[0]).toEqual(
       expect.objectContaining({

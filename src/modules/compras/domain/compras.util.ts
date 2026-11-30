@@ -1,7 +1,19 @@
+import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
 import {
   mismoEstilo,
   normalizarEstilo,
 } from '../../../shared/domain/estilo.util';
+
+/**
+ * Todo lo que se compra tiene estilo (color, familia olfativa…), también los
+ * accesorios: así cada unidad cae en una sola fila de inventario y precios, y
+ * el recálculo puede repartir el stock por estilo.
+ */
+export function exigirEstiloDeCompra(estilo: string | null | undefined): void {
+  if (normalizarEstilo(estilo) === '') {
+    throw new BusinessRuleViolation('Indica el estilo de la compra.');
+  }
+}
 
 export function costoTotalCompra(
   cantidad: number,
@@ -45,7 +57,7 @@ export interface CompraUpdatePlan {
   filaCambio: boolean;
   /** Cambió marca y/o modelo — hay que renombrar (o crear) el Product asociado. */
   identidadCambio: boolean;
-  /** Si hay que tocar PrecioProducto: cambió el costo, o cambió a qué modelo pertenece. */
+  /** Si hay que tocar PrecioProducto: cambió el costo, o cambió a qué variante (modelo, estilo) pertenece. */
   actualizarPrecio: boolean;
 }
 
@@ -63,6 +75,7 @@ export function planCompraUpdate(
   const cantidad = dto.cantidad ?? existing.cantidad;
   const costoUnitario = dto.costoUnitario ?? existing.costoUnitario;
   const categoria = dto.categoria ?? existing.categoria;
+  exigirEstiloDeCompra(estilo);
   const modeloCambio = Boolean(dto.modelo && dto.modelo !== existing.modelo);
   const filaCambio = modeloCambio || !mismoEstilo(estilo, existing.estilo);
   // El estilo no cuenta: los productos no se renombran por estilo.
@@ -80,6 +93,7 @@ export function planCompraUpdate(
     categoria,
     filaCambio,
     identidadCambio,
-    actualizarPrecio: dto.costoUnitario !== undefined || identidadCambio,
+    actualizarPrecio:
+      dto.costoUnitario !== undefined || identidadCambio || filaCambio,
   };
 }

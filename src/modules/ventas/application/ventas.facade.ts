@@ -11,7 +11,7 @@ export class VentasFacade {
   ) {}
 
   /** Una entrada por cada venta registrada (para recalcular inventario). */
-  modelosVendidos(): Promise<{ modelo: string }[]> {
+  modelosVendidos(): Promise<{ modelo: string; estilo: string | null }[]> {
     return this.ventasRepository.modelosVendidos();
   }
 }

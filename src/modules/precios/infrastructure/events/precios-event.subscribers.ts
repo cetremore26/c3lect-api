@@ -4,6 +4,7 @@ import type { EventBusPort } from '../../../../shared/application/ports/event-bu
 import { CostosSyncService } from '../../application/costos-sync.service';
 import { CompraCorregida, CompraRegistrada } from '../../../compras/public-api';
 import { InventarioRecalculado } from '../../../inventario/public-api';
+import { EstiloDeProductoRenombrado } from '../../../products/public-api';
 
 @Injectable()
 export class PreciosEventSubscribers implements OnModuleInit {
@@ -26,6 +27,11 @@ export class PreciosEventSubscribers implements OnModuleInit {
     this.events.subscribe(
       InventarioRecalculado,
       ({ recalculo }) => this.costos.inventarioRecalculado(recalculo),
+      'in-transaction',
+    );
+    this.events.subscribe(
+      EstiloDeProductoRenombrado,
+      ({ renombre }) => this.costos.estiloRenombrado(renombre),
       'in-transaction',
     );
   }

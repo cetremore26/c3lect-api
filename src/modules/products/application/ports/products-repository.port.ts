@@ -46,7 +46,12 @@ export interface ProductsRepositoryPort {
   ): Promise<number>;
   /** Habilita solo variantes deshabilitadas que el admin no ocultó a mano. */
   habilitarPorNombre(nombre: string, estilo?: string | null): Promise<number>;
-  setPrecioPorNombre(nombre: string, precio: number): Promise<void>;
+  /** Con estilo no vacío, solo esa variante (como setDisponibilidadPorNombre). */
+  setPrecioPorNombre(
+    nombre: string,
+    precio: number,
+    estilo?: string | null,
+  ): Promise<void>;
   /** Renombra variantes; devuelve cuántas cambió. */
   renombrar(
     nombreAnterior: string,
