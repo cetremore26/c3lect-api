@@ -5,7 +5,7 @@ import { InventarioService } from './inventario.service';
 
 function makeService() {
   const repository = {
-    findAll: jest.fn(),
+    findAll: jest.fn().mockResolvedValue([]),
     findStockPublico: jest.fn(),
     applySeed: jest.fn(),
   };
@@ -119,6 +119,31 @@ describe('InventarioService.seed', () => {
     expect(uow.run).not.toHaveBeenCalled();
     expect(repository.applySeed).not.toHaveBeenCalled();
     expect(audit.log).not.toHaveBeenCalled();
+  });
+
+  it('rechaza, sin escribir, si borraria una fila con stock sin compras; una en 0 si se puede', async () => {
+    const { service, repository, compras, ventas, uow } = makeService();
+    compras.listar.mockResolvedValue([compra('8291', 'Azul', 1)]);
+    ventas.modelosVendidos.mockResolvedValue([]);
+    const fila = (modelo: string, estilo: string, stock: number) => ({
+      marca: 'Curren',
+      modelo,
+      estilo,
+      stock,
+    });
+    repository.findAll.mockResolvedValue([
+      fila('8291', 'azul', 1),
+      fila('8291', 'Café', 0),
+      fila('9999', 'Negro', 2),
+    ]);
+
+    const error = await service.seed().catch((e: Error) => e);
+
+    expect(error).toBeInstanceOf(BusinessRuleViolation);
+    expect((error as Error).message).toContain('Curren 9999 (Negro): stock 2');
+    expect((error as Error).message).not.toContain('8291');
+    expect(uow.run).not.toHaveBeenCalled();
+    expect(repository.applySeed).not.toHaveBeenCalled();
   });
 
   it('devuelve el conteo de variantes y la lista de modelos activos', async () => {

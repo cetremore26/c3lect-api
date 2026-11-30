@@ -35,11 +35,15 @@ export class InventarioRepository implements InventarioRepositoryPort {
     modelo: string,
     estilo: string,
   ): Promise<InventarioItem | null> {
-    const filas = await this.db.client.inventarioMaestro.findMany({
-      where: { modelo },
-      orderBy: { createdAt: 'asc' },
-    });
-    return filas.find((f) => mismoEstilo(f.estilo, estilo)) ?? null;
+    // Modelo y estilo sin distinguir mayúsculas; si hubiera dos filas que solo
+    // difieren en eso, primero la del modelo escrito igual.
+    const filas = (
+      await this.db.client.inventarioMaestro.findMany({
+        where: { modelo: { equals: modelo.trim(), mode: 'insensitive' } },
+        orderBy: { createdAt: 'asc' },
+      })
+    ).filter((f) => mismoEstilo(f.estilo, estilo));
+    return filas.find((f) => f.modelo === modelo) ?? filas[0] ?? null;
   }
 
   async filasDelModelo(
@@ -87,12 +91,13 @@ export class InventarioRepository implements InventarioRepositoryPort {
   }
 
   async registrarIngreso(data: IngresoData): Promise<void> {
-    // Si ya hay una fila del mismo estilo escrito distinto ('Black Silver' vs
-    // 'black silver '), el upsert apunta a esa con su estilo guardado.
+    // Si ya hay una fila de la variante escrita distinto ('Black Silver' vs
+    // 'black silver '), el upsert apunta a esa con su modelo y estilo guardados.
     const existente = await this.findByModeloEstilo(data.modelo, data.estilo);
     const estilo = existente?.estilo ?? normalizarEstilo(data.estilo);
+    const modelo = existente?.modelo ?? data.modelo;
     await this.db.client.inventarioMaestro.upsert({
-      where: { modelo_estilo: { modelo: data.modelo, estilo } },
+      where: { modelo_estilo: { modelo, estilo } },
       update: {
         marca: data.marca,
         stock: { increment: data.cantidad },
@@ -101,7 +106,7 @@ export class InventarioRepository implements InventarioRepositoryPort {
       },
       create: {
         marca: data.marca,
-        modelo: data.modelo,
+        modelo,
         estilo,
         stock: data.cantidad,
         costoUnitario: data.costoUnitario,

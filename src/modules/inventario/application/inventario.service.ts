@@ -7,8 +7,13 @@ import { UNIT_OF_WORK } from '../../../shared/application/ports/unit-of-work.por
 import type { UnitOfWorkPort } from '../../../shared/application/ports/unit-of-work.port';
 import { InventarioRecalculado } from '../domain/inventario-events';
 import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
+import { combineMarcaModelo } from '../../../shared/domain/marca-modelo.util';
 import { productosSinInventario } from '../domain/conexion-catalogo';
-import { capitalItem, recalcularVariantes } from '../domain/inventario.util';
+import {
+  capitalItem,
+  filasConStockSinCompras,
+  recalcularVariantes,
+} from '../domain/inventario.util';
 import { CATALOGO_PRODUCTOS } from './ports/catalogo.port';
 import type { CatalogoProductosPort } from './ports/catalogo.port';
 import { HISTORIAL_COMPRAS, HISTORIAL_VENTAS } from './ports/historial.port';
@@ -64,19 +69,33 @@ export class InventarioService {
   /**
    * Recalcula el stock de cada variante (modelo, estilo) desde las compras y
    * ventas históricas. Si el histórico no cuadra (compras con y sin estilo en
-   * un modelo, ventas de un estilo sin compras, más vendidas que compradas)
+   * un modelo, ventas de un estilo sin compras, más vendidas que compradas,
+   * filas con stock sin compras)
    * no se escribe nada y se devuelve la lista de problemas a corregir.
    */
   async seed(userId?: string) {
-    const [compras, ventas] = await Promise.all([
+    const [compras, ventas, existentes] = await Promise.all([
       this.compras.listar(),
       this.ventas.modelosVendidos(),
+      this.inventarioRepository.findAll(),
     ]);
 
     const resultado = recalcularVariantes(compras, ventas);
     if ('problemas' in resultado) {
       throw new BusinessRuleViolation(
         `No se puede recalcular el inventario: ${resultado.problemas.join(' ')}`,
+      );
+    }
+
+    const sinCompras = filasConStockSinCompras(existentes, resultado.variantes);
+    if (sinCompras.length > 0) {
+      throw new BusinessRuleViolation(
+        `No se puede recalcular el inventario: ${sinCompras
+          .map(
+            (f) =>
+              `${combineMarcaModelo(f.marca, f.modelo)} (${f.estilo}): stock ${f.stock} sin compras registradas.`,
+          )
+          .join(' ')}`,
       );
     }
 

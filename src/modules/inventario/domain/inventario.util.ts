@@ -211,6 +211,21 @@ export function planSeed(
   };
 }
 
+/**
+ * Filas con unidades cuya variante no tiene compras: recalcular las borraría
+ * y se perderían. Las que están en 0 sí se pueden borrar.
+ */
+export function filasConStockSinCompras<
+  T extends { modelo: string; estilo: string; stock: number },
+>(existentes: T[], variantes: { modelo: string; estilo: string }[]): T[] {
+  const conCompras = new Set(
+    variantes.map((v) => claveVariante(v.modelo, v.estilo)),
+  );
+  return existentes.filter(
+    (e) => e.stock > 0 && !conCompras.has(claveVariante(e.modelo, e.estilo)),
+  );
+}
+
 export function capitalItem(stock: number, costoUnitario: number): number {
   return stock * costoUnitario;
 }
