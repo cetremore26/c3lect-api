@@ -15,6 +15,21 @@ export function exigirEstiloDeCompra(estilo: string | null | undefined): void {
   }
 }
 
+/** Las unidades y los pesos van enteros; los decimales son un error de captura. */
+export function exigirEnterosDeCompra(
+  cantidad: number,
+  costoUnitario: number,
+): void {
+  if (!Number.isInteger(cantidad)) {
+    throw new BusinessRuleViolation('La cantidad debe ser un número entero.');
+  }
+  if (!Number.isInteger(costoUnitario)) {
+    throw new BusinessRuleViolation(
+      'El costo unitario debe ser un número entero de pesos.',
+    );
+  }
+}
+
 export function costoTotalCompra(
   cantidad: number,
   costoUnitario: number,
