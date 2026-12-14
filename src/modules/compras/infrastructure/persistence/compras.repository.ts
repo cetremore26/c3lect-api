@@ -11,6 +11,10 @@ import {
   RenombreDeEstilo,
 } from '../../application/ports/compras-repository.port';
 import { CompraUpdatePlan } from '../../domain/compras.util';
+import { CompraParaComparar } from '../../domain/importar-compras.util';
+
+/** Clave fija del bloqueo que serializa las importaciones de compras. */
+export const CLAVE_BLOQUEO_IMPORTAR_COMPRAS = 7301001;
 
 @Injectable()
 export class ComprasRepository implements ComprasRepositoryPort {
@@ -61,6 +65,26 @@ export class ComprasRepository implements ComprasRepositoryPort {
       distinct: ['marca'],
     });
     return rows.flatMap((r) => (r.marca ? [r.marca] : []));
+  }
+
+  async bloquearImportacion(): Promise<void> {
+    // Bloqueo de la transacción en curso: se libera solo al confirmar o
+    // revertir, así que dos importaciones simultáneas se turnan.
+    await this.db.client
+      .$executeRaw`SELECT pg_advisory_xact_lock(${CLAVE_BLOQUEO_IMPORTAR_COMPRAS}::bigint)`;
+  }
+
+  findEnFechas(fechas: Date[]): Promise<CompraParaComparar[]> {
+    return this.db.client.purchase.findMany({
+      where: { fecha: { in: fechas } },
+      select: {
+        fecha: true,
+        modelo: true,
+        estilo: true,
+        cantidad: true,
+        costoUnitario: true,
+      },
+    });
   }
 
   async renombrarEstilo(r: RenombreDeEstilo): Promise<number> {

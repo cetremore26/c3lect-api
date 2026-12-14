@@ -1,5 +1,6 @@
 import {
   costoTotalCompra,
+  exigirEnterosDeCompra,
   exigirEstiloDeCompra,
   planCompraUpdate,
 } from './compras.util';
@@ -18,6 +19,25 @@ describe('exigirEstiloDeCompra', () => {
   it('"N/A" no es un estilo', () => {
     expect(() => exigirEstiloDeCompra(' n/a ')).toThrow(
       'Indica el estilo de la compra.',
+    );
+  });
+});
+
+describe('exigirEnterosDeCompra', () => {
+  it('acepta cantidad y costo unitario enteros', () => {
+    expect(() => exigirEnterosDeCompra(5, 900)).not.toThrow();
+    expect(() => exigirEnterosDeCompra(1, 0)).not.toThrow();
+  });
+
+  it('rechaza un costo unitario con decimales', () => {
+    expect(() => exigirEnterosDeCompra(5, 900.5)).toThrow(
+      'El costo unitario debe ser un número entero de pesos.',
+    );
+  });
+
+  it('rechaza una cantidad con decimales', () => {
+    expect(() => exigirEnterosDeCompra(2.5, 900)).toThrow(
+      'La cantidad debe ser un número entero.',
     );
   });
 });
