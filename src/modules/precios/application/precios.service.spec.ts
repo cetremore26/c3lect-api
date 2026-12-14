@@ -286,7 +286,7 @@ describe('PreciosService', () => {
 
       const r = await service.importar([
         { ...fila, costoAdicional: 30000, precioPublico: undefined },
-        { ...fila, precioPublico: 200000 },
+        { ...fila, modelo: 'Otro', precioPublico: 200000 },
       ]);
 
       expect(r).toEqual({ actualizados: 1 });
@@ -342,7 +342,7 @@ describe('PreciosService', () => {
 
       const r = await service.importar([
         { ...fila, precioPublico: 200000 },
-        fila,
+        { ...fila, modelo: 'Otro' },
       ]);
 
       expect(r).toEqual({ actualizados: 0 });
@@ -364,6 +364,37 @@ describe('PreciosService', () => {
         'Precios editados: Fossil Grant (Oro Rosa)',
         'u1',
       );
+    });
+    it('revisarImportacion marca como error la variante repetida, sin distinguir mayúsculas', async () => {
+      repository.findByModeloEstilo.mockResolvedValue(actual);
+
+      const { filas } = await service.revisarImportacion([
+        fila,
+        { ...fila, modelo: ' grant ', estilo: 'ORO ROSA', precioCierre: 1 },
+      ]);
+
+      expect(filas[0].estado).toBe('cambia');
+      expect(filas[1]).toEqual({
+        indice: 1,
+        estado: 'error',
+        mensajes: ['La variante ya aparece en la fila 1.'],
+        cambios: [],
+        avisoCostoUnitario: null,
+        noPublicado: false,
+      });
+    });
+
+    it('importar rechaza con BusinessRuleViolation una variante repetida y no escribe', async () => {
+      repository.findByModeloEstilo.mockResolvedValue(actual);
+
+      await expect(
+        service.importar([
+          { ...fila, costoAdicional: 30000 },
+          { ...fila, precioCierre: 1 },
+        ]),
+      ).rejects.toThrow(BusinessRuleViolation);
+      expect(uow.run).not.toHaveBeenCalled();
+      expect(repository.update).not.toHaveBeenCalled();
     });
   });
 });

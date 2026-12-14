@@ -182,6 +182,23 @@ export class PreciosService {
     const revisiones: RevisionFilaPrecio[] = [];
     for (let i = 0; i < filas.length; i++) {
       const fila = filas[i];
+      const primera = filas.findIndex(
+        (f) =>
+          mismoModelo(f.modelo, fila.modelo) &&
+          mismoEstilo(f.estilo, fila.estilo),
+      );
+      if (primera < i) {
+        actuales.push(null);
+        revisiones.push({
+          indice: i,
+          estado: 'error',
+          mensajes: [`La variante ya aparece en la fila ${primera + 1}.`],
+          cambios: [],
+          avisoCostoUnitario: null,
+          noPublicado: false,
+        });
+        continue;
+      }
       const actual = await this.preciosRepository.findByModeloEstilo(
         fila.modelo,
         fila.estilo,
