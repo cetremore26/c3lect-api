@@ -11,10 +11,8 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import {
-  FilaPrecioImport,
-  MAX_FILAS_IMPORTACION,
-} from '../../../domain/importar-precios.util';
+import { MAX_FILAS_IMPORTACION } from '../../../../../shared/domain/importacion.util';
+import { FilaPrecioImport } from '../../../domain/importar-precios.util';
 
 export class FilaPrecioImportDto implements FilaPrecioImport {
   @ApiProperty()

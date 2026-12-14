@@ -41,6 +41,22 @@ describe('revisarFilasCompra', () => {
     expect(r[0].estado).toBe('repetida');
   });
 
+  it('colapsa los espacios internos al comparar: una compra guardada con doble espacio sale repetida', () => {
+    const r = revisarFilasCompra(
+      [fila({ modelo: 'Khamrah Waha  3.4 EDP U', estilo: 'Fresco' })],
+      [{ ...existente, modelo: 'Khamrah  Waha 3.4  EDP U' }],
+    );
+    expect(r[0].estado).toBe('repetida');
+  });
+
+  it('colapsa los espacios internos también al comparar lo pegado entre sí', () => {
+    const r = revisarFilasCompra(
+      [fila(), fila({ modelo: 'Khamrah  Waha 3.4 EDP U' })],
+      [],
+    );
+    expect(r.map((x) => x.estado)).toEqual(['nueva', 'repetida_en_lo_pegado']);
+  });
+
   it('no es repetida si cambia la cantidad o el costo', () => {
     const r = revisarFilasCompra(
       [fila({ cantidad: 2 }), fila({ costoUnitario: 1 })],

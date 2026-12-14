@@ -1,7 +1,5 @@
 import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
-
-/** Mismo tope que compras; se repite aquí porque precios no importa de compras en dominio. */
-export const MAX_FILAS_IMPORTACION = 200;
+import { MAX_FILAS_IMPORTACION } from '../../../shared/domain/importacion.util';
 
 /** Rechaza un lote vacío o mayor al tope. */
 export function exigirLimiteImportacion(n: number): void {

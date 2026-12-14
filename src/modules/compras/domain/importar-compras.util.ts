@@ -1,8 +1,7 @@
 import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
 import { mismoEstilo, mismoModelo } from '../../../shared/domain/estilo.util';
+import { MAX_FILAS_IMPORTACION } from '../../../shared/domain/importacion.util';
 import { exigirEstiloDeCompra } from './compras.util';
-
-export const MAX_FILAS_IMPORTACION = 200;
 
 export interface FilaCompraImport {
   fecha: string;
@@ -88,11 +87,16 @@ type Clave = Pick<
   'fecha' | 'modelo' | 'estilo' | 'cantidad' | 'costoUnitario'
 >;
 
+/** Colapsa los espacios internos (solo para comparar; no cambia lo que se guarda). */
+function colapsar(texto: string): string {
+  return (texto ?? '').replace(/\s+/g, ' ');
+}
+
 function mismaCompra(a: Clave, b: Clave): boolean {
   return (
     a.fecha === b.fecha &&
-    mismoModelo(a.modelo, b.modelo) &&
-    mismoEstilo(a.estilo, b.estilo) &&
+    mismoModelo(colapsar(a.modelo), colapsar(b.modelo)) &&
+    mismoEstilo(colapsar(a.estilo), colapsar(b.estilo)) &&
     a.cantidad === b.cantidad &&
     a.costoUnitario === b.costoUnitario
   );

@@ -11,10 +11,8 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import {
-  FilaCompraImport,
-  MAX_FILAS_IMPORTACION,
-} from '../../../domain/importar-compras.util';
+import { MAX_FILAS_IMPORTACION } from '../../../../../shared/domain/importacion.util';
+import { FilaCompraImport } from '../../../domain/importar-compras.util';
 
 export class FilaCompraImportDto implements FilaCompraImport {
   @ApiProperty({ example: '2026-10-26' })
