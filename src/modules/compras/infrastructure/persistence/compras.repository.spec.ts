@@ -50,3 +50,27 @@ describe('ComprasRepository.renombrarEstilo', () => {
     expect(prisma.purchase.updateMany).not.toHaveBeenCalled();
   });
 });
+
+describe('ComprasRepository.findEnFechas', () => {
+  it('consulta las compras de esas fechas con solo los campos a comparar', async () => {
+    const filas = [{ fecha: new Date('2026-01-05') }];
+    const prisma = {
+      purchase: { findMany: jest.fn().mockResolvedValue(filas) },
+    };
+    const repo = new ComprasRepository({ client: prisma } as any);
+    const fechas = [new Date('2026-01-05')];
+
+    await expect(repo.findEnFechas(fechas)).resolves.toBe(filas);
+
+    expect(prisma.purchase.findMany).toHaveBeenCalledWith({
+      where: { fecha: { in: fechas } },
+      select: {
+        fecha: true,
+        modelo: true,
+        estilo: true,
+        cantidad: true,
+        costoUnitario: true,
+      },
+    });
+  });
+});

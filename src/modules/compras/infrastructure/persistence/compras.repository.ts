@@ -11,6 +11,7 @@ import {
   RenombreDeEstilo,
 } from '../../application/ports/compras-repository.port';
 import { CompraUpdatePlan } from '../../domain/compras.util';
+import { CompraParaComparar } from '../../domain/importar-compras.util';
 
 @Injectable()
 export class ComprasRepository implements ComprasRepositoryPort {
@@ -61,6 +62,19 @@ export class ComprasRepository implements ComprasRepositoryPort {
       distinct: ['marca'],
     });
     return rows.flatMap((r) => (r.marca ? [r.marca] : []));
+  }
+
+  findEnFechas(fechas: Date[]): Promise<CompraParaComparar[]> {
+    return this.db.client.purchase.findMany({
+      where: { fecha: { in: fechas } },
+      select: {
+        fecha: true,
+        modelo: true,
+        estilo: true,
+        cantidad: true,
+        costoUnitario: true,
+      },
+    });
   }
 
   async renombrarEstilo(r: RenombreDeEstilo): Promise<number> {

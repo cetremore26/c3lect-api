@@ -5,7 +5,12 @@ import { EVENT_BUS } from '../../../shared/application/ports/event-bus.port';
 import type { EventBusPort } from '../../../shared/application/ports/event-bus.port';
 import { UNIT_OF_WORK } from '../../../shared/application/ports/unit-of-work.port';
 import type { UnitOfWorkPort } from '../../../shared/application/ports/unit-of-work.port';
-import { NotFoundError } from '../../../shared/domain/domain-error';
+import {
+  BusinessRuleViolation,
+  ConflictError,
+  DomainError,
+  NotFoundError,
+} from '../../../shared/domain/domain-error';
 import { normalizarEstilo } from '../../../shared/domain/estilo.util';
 import { combineMarcaModelo } from '../../../shared/domain/marca-modelo.util';
 import { CompraCorregida, CompraRegistrada } from '../domain/compra-events';
@@ -15,6 +20,15 @@ import {
   exigirEstiloDeCompra,
   planCompraUpdate,
 } from '../domain/compras.util';
+import {
+  categoriaCanonica,
+  exigirLimiteImportacion,
+  revisarFilasCompra,
+} from '../domain/importar-compras.util';
+import type {
+  FilaCompraImport,
+  RevisionFilaCompra,
+} from '../domain/importar-compras.util';
 import { COMPRAS_REPOSITORY } from './ports/compras-repository.port';
 import type {
   ComprasRepositoryPort,
@@ -53,45 +67,131 @@ export class ComprasService {
   // catálogo) en una sola transacción: cada contexto reacciona a
   // CompraRegistrada escribiendo en sus propias tablas.
   async create(cmd: CreateCompraCommand, userId?: string) {
+    // Valida antes de abrir la transacción.
+    costoTotalCompra(cmd.cantidad, cmd.costoUnitario);
+    exigirEstiloDeCompra(normalizarEstilo(cmd.estilo));
+
+    const compra = await this.uow.run(() => this.registrar(cmd));
+    await this.auditarCreacion(compra.id, cmd, userId);
+    return compra;
+  }
+
+  /** Marca el estado de cada fila pegada (nueva, repetida, error…) sin escribir. */
+  async revisarImportacion(
+    filas: FilaCompraImport[],
+  ): Promise<{ filas: RevisionFilaCompra[] }> {
+    exigirLimiteImportacion(filas.length);
+    return { filas: await this.revisar(filas) };
+  }
+
+  /**
+   * Importa las filas que el admin dejó marcadas, todas o ninguna: si alguna
+   * es errónea o ya está registrada se rechaza el lote antes de escribir.
+   */
+  async importar(
+    filas: FilaCompraImport[],
+    userId?: string,
+  ): Promise<{ importadas: number }> {
+    exigirLimiteImportacion(filas.length);
+    const revision = await this.revisar(filas);
+    const errores = revision.filter((r) => r.estado === 'error');
+    if (errores.length > 0) {
+      throw new BusinessRuleViolation(
+        errores
+          .map((r) => `Fila ${r.indice + 1}: ${r.mensajes.join(' ')}`)
+          .join('\n'),
+      );
+    }
+    if (revision.some((r) => r.estado === 'repetida')) {
+      throw new ConflictError(
+        'Algunas compras ya están registradas; vuelve a revisar.',
+      );
+    }
+
+    const comandos: CreateCompraCommand[] = filas.map((f) => ({
+      ...f,
+      categoria: categoriaCanonica(f.categoria) as string,
+    }));
+    const compras = await this.uow.run(
+      async () => {
+        const creadas: { id: string }[] = [];
+        for (const cmd of comandos) {
+          try {
+            creadas.push(await this.registrar(cmd));
+          } catch (e) {
+            if (e instanceof DomainError) {
+              throw new BusinessRuleViolation(
+                `${combineMarcaModelo(cmd.marca, cmd.modelo)} (${cmd.estilo}): ${e.message}`,
+              );
+            }
+            throw e;
+          }
+        }
+        return creadas;
+      },
+      { timeout: 30000 },
+    );
+
+    for (let i = 0; i < compras.length; i++) {
+      await this.auditarCreacion(compras[i].id, comandos[i], userId);
+    }
+    return { importadas: compras.length };
+  }
+
+  private async revisar(filas: FilaCompraImport[]) {
+    const tiempos = filas
+      .map((f) => new Date(f.fecha).getTime())
+      .filter((t) => !Number.isNaN(t));
+    const fechas = [...new Set(tiempos)].map((t) => new Date(t));
+    const existentes = await this.comprasRepository.findEnFechas(fechas);
+    return revisarFilasCompra(filas, existentes);
+  }
+
+  // La compra y sus efectos: cada contexto reacciona a CompraRegistrada
+  // escribiendo en sus propias tablas. Quien llama pone la transacción.
+  private async registrar(cmd: CreateCompraCommand) {
     const costoTotal = costoTotalCompra(cmd.cantidad, cmd.costoUnitario);
     const estilo = normalizarEstilo(cmd.estilo);
     exigirEstiloDeCompra(estilo);
 
-    const compra = await this.uow.run(async () => {
-      const nueva = await this.comprasRepository.create({
-        fecha: new Date(cmd.fecha),
+    const nueva = await this.comprasRepository.create({
+      fecha: new Date(cmd.fecha),
+      marca: cmd.marca,
+      modelo: cmd.modelo,
+      estilo,
+      cantidad: cmd.cantidad,
+      costoUnitario: cmd.costoUnitario,
+      costoTotal,
+      categoria: cmd.categoria,
+    });
+    await this.events.publish(
+      new CompraRegistrada({
+        compraId: nueva.id,
         marca: cmd.marca,
         modelo: cmd.modelo,
         estilo,
         cantidad: cmd.cantidad,
         costoUnitario: cmd.costoUnitario,
-        costoTotal,
         categoria: cmd.categoria,
-      });
-      await this.events.publish(
-        new CompraRegistrada({
-          compraId: nueva.id,
-          marca: cmd.marca,
-          modelo: cmd.modelo,
-          estilo,
-          cantidad: cmd.cantidad,
-          costoUnitario: cmd.costoUnitario,
-          categoria: cmd.categoria,
-          ...conEstiloExistente(cmd.estiloExistente),
-        }),
-      );
-      return nueva;
-    });
+        ...conEstiloExistente(cmd.estiloExistente),
+      }),
+    );
+    return nueva;
+  }
 
+  private async auditarCreacion(
+    id: string,
+    cmd: CreateCompraCommand,
+    userId?: string,
+  ) {
+    const costoTotal = costoTotalCompra(cmd.cantidad, cmd.costoUnitario);
     await this.audit.log(
       'CREAR',
       'compra',
-      compra.id,
+      id,
       `Nueva compra: ${cmd.cantidad}x ${combineMarcaModelo(cmd.marca, cmd.modelo)} — $${costoTotal.toLocaleString('es-CO')}`,
       userId,
     );
-
-    return compra;
   }
 
   async update(id: string, dto: CompraCambios, userId?: string) {
