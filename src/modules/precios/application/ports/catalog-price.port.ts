@@ -9,4 +9,7 @@ export interface CatalogPricePort {
     estilo: string,
     precio: number,
   ): Promise<void>;
+
+  /** Variantes del catálogo (nombre completo y estilo), para saber si un precio está publicado. */
+  variantesPublicadas(): Promise<{ nombre: string; estilo: string }[]>;
 }

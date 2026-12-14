@@ -10,6 +10,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PreciosService } from '../../application/precios.service';
 import { CreatePrecioDto } from './dto/create-precio.dto';
+import { ImportarPreciosDto } from './dto/importar-precios.dto';
 import { UpdatePrecioDto } from './dto/update-precio.dto';
 import { JwtAuthGuard } from '../../../../shared/infrastructure/http/auth/jwt-auth.guard';
 import { RolesGuard } from '../../../../shared/infrastructure/http/auth/roles.guard';
@@ -44,6 +45,26 @@ export class PreciosController {
   @ApiOperation({ summary: 'Agregar producto a tabla de precios (ADMIN)' })
   create(@Body() dto: CreatePrecioDto, @CurrentUser() user: { id: string }) {
     return this.preciosService.create(dto, user.id);
+  }
+
+  @Post('importar/revisar')
+  @ApiOperation({
+    summary: 'Revisar precios pegados desde Excel sin escribir (ADMIN)',
+  })
+  revisarImportacion(@Body() dto: ImportarPreciosDto) {
+    return this.preciosService.revisarImportacion(dto.filas);
+  }
+
+  @Post('importar')
+  @ApiOperation({
+    summary: 'Importar precios pegados desde Excel (ADMIN)',
+    description: 'Todo o nada, en una sola transacción.',
+  })
+  importar(
+    @Body() dto: ImportarPreciosDto,
+    @CurrentUser() user: { id: string },
+  ) {
+    return this.preciosService.importar(dto.filas, user.id);
   }
 
   @Put(':id')
