@@ -15,6 +15,7 @@ function makeService() {
     findAllParaInventario: jest.fn(),
     findMarcas: jest.fn(),
     findEnFechas: jest.fn().mockResolvedValue([]),
+    bloquearImportacion: jest.fn().mockResolvedValue(undefined),
     renombrarEstilo: jest.fn().mockResolvedValue(0),
   };
   const uow = fakeUnitOfWork();
@@ -154,6 +155,36 @@ describe('ComprasService.create', () => {
       expect.stringContaining('Rolex Submariner'),
       'user-1',
     );
+  });
+});
+
+describe('ComprasService enteros', () => {
+  const base = {
+    fecha: '2026-01-01',
+    marca: 'Rolex',
+    modelo: 'Submariner',
+    estilo: 'Negro',
+    cantidad: 5,
+    costoUnitario: 900,
+    categoria: 'Reloj',
+  };
+
+  it('create rechaza un costo unitario con decimales sin escribir', async () => {
+    const { service, repository } = makeService();
+
+    await expect(
+      service.create({ ...base, costoUnitario: 900.5 }),
+    ).rejects.toThrow('El costo unitario debe ser un número entero de pesos.');
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it('create rechaza una cantidad con decimales sin escribir', async () => {
+    const { service, repository } = makeService();
+
+    await expect(service.create({ ...base, cantidad: 2.5 })).rejects.toThrow(
+      'La cantidad debe ser un número entero.',
+    );
+    expect(repository.create).not.toHaveBeenCalled();
   });
 });
 
@@ -305,7 +336,7 @@ describe('ComprasService importación', () => {
     expect(r.filas.map((f) => f.estado)).toEqual(['nueva', 'nueva', 'nueva']);
   });
 
-  it('importar registra cada fila con CompraRegistrada en UNA uow con timeout 30000', async () => {
+  it('importar registra cada fila con CompraRegistrada en UNA uow con timeout 60000', async () => {
     const { service, repository, uow, events } = makeService();
     repository.create.mockResolvedValue({ id: 'c' });
 
@@ -315,7 +346,7 @@ describe('ComprasService importación', () => {
 
     expect(uow.run).toHaveBeenCalledTimes(1);
     expect(uow.run).toHaveBeenCalledWith(expect.any(Function), {
-      timeout: 30000,
+      timeout: 60000,
     });
     expect(repository.create).toHaveBeenCalledTimes(2);
     expect(repository.create).toHaveBeenCalledWith(
@@ -340,6 +371,48 @@ describe('ComprasService importación', () => {
     await expect(service.importar([fila, otra])).rejects.toBeInstanceOf(
       ConflictError,
     );
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it('importar toma el bloqueo, vuelve a revisar las repetidas y recién entonces escribe', async () => {
+    const { service, repository } = makeService();
+    const orden: string[] = [];
+    repository.bloquearImportacion.mockImplementation(() => {
+      orden.push('bloqueo');
+      return Promise.resolve();
+    });
+    repository.findEnFechas.mockImplementation(() => {
+      orden.push('revision');
+      return Promise.resolve([]);
+    });
+    repository.create.mockImplementation(() => {
+      orden.push('escritura');
+      return Promise.resolve({ id: 'c' });
+    });
+
+    await service.importar([fila]);
+
+    // Primero la revisión de siempre (fuera de la transacción); dentro,
+    // bloqueo → nueva revisión → escritura.
+    expect(orden).toEqual(['revision', 'bloqueo', 'revision', 'escritura']);
+  });
+
+  it('importar rechaza con ConflictError si otra importación escribió las filas mientras esperaba el bloqueo', async () => {
+    const { service, repository } = makeService();
+    repository.findEnFechas.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        fecha: new Date('2026-01-05'),
+        modelo: '8427',
+        estilo: 'Negro',
+        cantidad: 2,
+        costoUnitario: 50000,
+      },
+    ]);
+
+    await expect(service.importar([fila])).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    expect(repository.bloquearImportacion).toHaveBeenCalledTimes(1);
     expect(repository.create).not.toHaveBeenCalled();
   });
 

@@ -17,6 +17,7 @@ import { CompraCorregida, CompraRegistrada } from '../domain/compra-events';
 import {
   CompraCambios,
   costoTotalCompra,
+  exigirEnterosDeCompra,
   exigirEstiloDeCompra,
   planCompraUpdate,
 } from '../domain/compras.util';
@@ -68,6 +69,7 @@ export class ComprasService {
   // CompraRegistrada escribiendo en sus propias tablas.
   async create(cmd: CreateCompraCommand, userId?: string) {
     // Valida antes de abrir la transacción.
+    exigirEnterosDeCompra(cmd.cantidad, cmd.costoUnitario);
     costoTotalCompra(cmd.cantidad, cmd.costoUnitario);
     exigirEstiloDeCompra(normalizarEstilo(cmd.estilo));
 
@@ -114,6 +116,15 @@ export class ComprasService {
     }));
     const compras = await this.uow.run(
       async () => {
+        // Serializa las importaciones y vuelve a mirar las repetidas ya con
+        // el bloqueo: otra importación pudo escribir lo mismo mientras tanto.
+        await this.comprasRepository.bloquearImportacion();
+        const reRevision = await this.revisar(filas);
+        if (reRevision.some((r) => r.estado === 'repetida')) {
+          throw new ConflictError(
+            'Algunas compras ya están registradas; vuelve a revisar.',
+          );
+        }
         const creadas: { id: string }[] = [];
         for (const cmd of comandos) {
           try {
@@ -129,7 +140,7 @@ export class ComprasService {
         }
         return creadas;
       },
-      { timeout: 30000 },
+      { timeout: 60000 },
     );
 
     for (let i = 0; i < compras.length; i++) {
@@ -150,6 +161,7 @@ export class ComprasService {
   // La compra y sus efectos: cada contexto reacciona a CompraRegistrada
   // escribiendo en sus propias tablas. Quien llama pone la transacción.
   private async registrar(cmd: CreateCompraCommand) {
+    exigirEnterosDeCompra(cmd.cantidad, cmd.costoUnitario);
     const costoTotal = costoTotalCompra(cmd.cantidad, cmd.costoUnitario);
     const estilo = normalizarEstilo(cmd.estilo);
     exigirEstiloDeCompra(estilo);

@@ -48,6 +48,11 @@ export interface ComprasRepositoryPort {
     >[]
   >;
   findMarcas(): Promise<string[]>;
+  /**
+   * Bloqueo de la transacción en curso que serializa las importaciones de
+   * compras; se libera solo al terminar la transacción.
+   */
+  bloquearImportacion(): Promise<void>;
   /** Compras registradas en esas fechas, para detectar repetidas al importar. */
   findEnFechas(fechas: Date[]): Promise<CompraParaComparar[]>;
   /** Cambia el estilo de las compras de la variante; devuelve cuántas. */
