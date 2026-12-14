@@ -3,6 +3,8 @@ import {
   ConflictError,
   NotFoundError,
 } from '../../../shared/domain/domain-error';
+import { fakeUnitOfWork } from '../../../shared/testing/fakes';
+import { calcularCostoTotal } from '../domain/precios.util';
 import { PreciosService } from './precios.service';
 
 const crearRepository = () => ({
@@ -16,7 +18,11 @@ const crearRepository = () => ({
 describe('PreciosService', () => {
   let repository: ReturnType<typeof crearRepository>;
   let audit: { log: jest.Mock };
-  let catalog: { actualizarPrecioPublico: jest.Mock };
+  let catalog: {
+    actualizarPrecioPublico: jest.Mock;
+    variantesPublicadas: jest.Mock;
+  };
+  let uow: ReturnType<typeof fakeUnitOfWork>;
   let service: PreciosService;
 
   beforeEach(() => {
@@ -24,8 +30,10 @@ describe('PreciosService', () => {
     audit = { log: jest.fn().mockResolvedValue(undefined) };
     catalog = {
       actualizarPrecioPublico: jest.fn().mockResolvedValue(undefined),
+      variantesPublicadas: jest.fn().mockResolvedValue([]),
     };
-    service = new PreciosService(repository as any, catalog, audit);
+    uow = fakeUnitOfWork();
+    service = new PreciosService(repository as any, catalog, audit, uow);
   });
 
   describe('findAll', () => {
@@ -230,6 +238,131 @@ describe('PreciosService', () => {
         'Fossil Grant',
         'Oro Rosa',
         300000,
+      );
+    });
+  });
+  describe('importación', () => {
+    const actual = {
+      id: 'p1',
+      marca: 'Fossil',
+      modelo: 'Grant',
+      estilo: 'Oro Rosa',
+      costoUnitario: 100000,
+      costoAdicional: 25028,
+      precioPublico: 200000,
+      precioCierre: 180000,
+    };
+    const fila = {
+      marca: 'Fossil',
+      modelo: 'Grant',
+      estilo: 'Oro Rosa',
+      precioPublico: 250000,
+    };
+
+    it('revisarImportacion busca cada fila por modelo y estilo y marca noPublicado según el catálogo', async () => {
+      repository.findByModeloEstilo.mockResolvedValue(actual);
+      catalog.variantesPublicadas.mockResolvedValue([
+        { nombre: 'FOSSIL GRANT', estilo: 'oro rosa' },
+      ]);
+
+      const { filas } = await service.revisarImportacion([
+        fila,
+        { ...fila, modelo: 'Otro' },
+      ]);
+
+      expect(repository.findByModeloEstilo).toHaveBeenCalledWith(
+        'Grant',
+        'Oro Rosa',
+      );
+      expect(catalog.variantesPublicadas).toHaveBeenCalledTimes(1);
+      expect(filas[0].noPublicado).toBe(false);
+      expect(filas[1].noPublicado).toBe(true);
+    });
+
+    it('importar aplica solo las filas que cambian, en UNA uow con timeout 30000', async () => {
+      repository.findByModeloEstilo.mockResolvedValue(actual);
+      repository.update.mockResolvedValue({ id: 'p1' });
+      repository.findById.mockResolvedValue(actual);
+
+      const r = await service.importar([
+        { ...fila, costoAdicional: 30000, precioPublico: undefined },
+        { ...fila, precioPublico: 200000 },
+      ]);
+
+      expect(r).toEqual({ actualizados: 1 });
+      expect(uow.run).toHaveBeenCalledTimes(1);
+      expect(uow.run).toHaveBeenCalledWith(expect.any(Function), {
+        timeout: 30000,
+      });
+      expect(repository.update).toHaveBeenCalledTimes(1);
+      expect(repository.update).toHaveBeenCalledWith(
+        'p1',
+        expect.objectContaining({
+          costoUnitario: 100000,
+          costoAdicional: 30000,
+          costoTotal: calcularCostoTotal(100000, 30000),
+          precioPublico: 200000,
+          precioCierre: 180000,
+        }),
+      );
+    });
+
+    it('importar llama a actualizarPrecioPublico solo si cambió el precio público', async () => {
+      repository.findByModeloEstilo.mockResolvedValue(actual);
+      repository.findById.mockResolvedValue(actual);
+      repository.update.mockResolvedValue({ id: 'p1' });
+
+      await service.importar([
+        { ...fila, precioPublico: undefined, precioCierre: 170000 },
+      ]);
+      expect(catalog.actualizarPrecioPublico).not.toHaveBeenCalled();
+
+      await service.importar([fila]);
+      expect(catalog.actualizarPrecioPublico).toHaveBeenCalledWith(
+        'Fossil Grant',
+        'Oro Rosa',
+        250000,
+      );
+    });
+
+    it('importar rechaza con BusinessRuleViolation si alguna fila tiene error y no escribe', async () => {
+      repository.findByModeloEstilo.mockResolvedValue(actual);
+
+      await expect(
+        service.importar([fila, { ...fila, precioCierre: -5 }]),
+      ).rejects.toThrow(BusinessRuleViolation);
+      expect(uow.run).not.toHaveBeenCalled();
+      expect(repository.update).not.toHaveBeenCalled();
+    });
+
+    it('importar devuelve { actualizados: 0 } si nada cambia, sin abrir transacción', async () => {
+      repository.findByModeloEstilo
+        .mockResolvedValueOnce(actual)
+        .mockResolvedValueOnce(null);
+
+      const r = await service.importar([
+        { ...fila, precioPublico: 200000 },
+        fila,
+      ]);
+
+      expect(r).toEqual({ actualizados: 0 });
+      expect(uow.run).not.toHaveBeenCalled();
+    });
+
+    it('importar audita una entrada EDITAR por fila cambiada, con el texto de update', async () => {
+      repository.findByModeloEstilo.mockResolvedValue(actual);
+      repository.findById.mockResolvedValue(actual);
+      repository.update.mockResolvedValue({ id: 'p1' });
+
+      await service.importar([fila], 'u1');
+
+      expect(audit.log).toHaveBeenCalledTimes(1);
+      expect(audit.log).toHaveBeenCalledWith(
+        'EDITAR',
+        'precio',
+        'p1',
+        'Precios editados: Fossil Grant (Oro Rosa)',
+        'u1',
       );
     });
   });

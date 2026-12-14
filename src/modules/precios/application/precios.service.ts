@@ -6,8 +6,21 @@ import {
   ConflictError,
   NotFoundError,
 } from '../../../shared/domain/domain-error';
-import { normalizarEstilo } from '../../../shared/domain/estilo.util';
+import { UNIT_OF_WORK } from '../../../shared/application/ports/unit-of-work.port';
+import type { UnitOfWorkPort } from '../../../shared/application/ports/unit-of-work.port';
+import {
+  mismoEstilo,
+  mismoModelo,
+  normalizarEstilo,
+} from '../../../shared/domain/estilo.util';
 import { combineMarcaModelo } from '../../../shared/domain/marca-modelo.util';
+import type { PrecioProducto } from './ports/precios-repository.port';
+import {
+  exigirLimiteImportacion,
+  FilaPrecioImport,
+  RevisionFilaPrecio,
+  revisarFilaPrecio,
+} from '../domain/importar-precios.util';
 import {
   calcularCostoTotal,
   calcularGananciaMinima,
@@ -44,6 +57,7 @@ export class PreciosService {
     private readonly preciosRepository: PreciosRepositoryPort,
     @Inject(CATALOG_PRICE) private readonly catalog: CatalogPricePort,
     @Inject(AUDIT_LOG) private readonly audit: AuditLogPort,
+    @Inject(UNIT_OF_WORK) private readonly uow: UnitOfWorkPort,
   ) {}
 
   async findAll() {
@@ -104,10 +118,94 @@ export class PreciosService {
     const existing = await this.preciosRepository.findById(id);
     if (!existing) throw new NotFoundError(`Producto ${id} no encontrado`);
 
+    const precio = await this.aplicarCambios(existing, cmd);
+    await this.auditarEdicion(existing, userId);
+    return precio;
+  }
+
+  /** Marca el estado de cada fila pegada sin escribir nada. */
+  async revisarImportacion(
+    filas: FilaPrecioImport[],
+  ): Promise<{ filas: RevisionFilaPrecio[] }> {
+    const { revisiones } = await this.revisar(filas);
+    return { filas: revisiones };
+  }
+
+  /**
+   * Aplica las filas que cambian, todas o ninguna: si alguna es errónea se
+   * rechaza el lote. Vuelve a revisar todo; no confía en el cliente.
+   */
+  async importar(
+    filas: FilaPrecioImport[],
+    userId?: string,
+  ): Promise<{ actualizados: number }> {
+    const { revisiones, actuales } = await this.revisar(filas);
+    const errores = revisiones.filter((r) => r.estado === 'error');
+    if (errores.length > 0) {
+      throw new BusinessRuleViolation(
+        errores
+          .map((r) => `Fila ${r.indice + 1}: ${r.mensajes.join(' ')}`)
+          .join('\n'),
+      );
+    }
+
+    const aplicar: { existing: PrecioProducto; cmd: UpdatePrecioCommand }[] =
+      [];
+    for (const r of revisiones) {
+      const existing = actuales[r.indice];
+      if (r.estado !== 'cambia' || !existing) continue;
+      const cmd: UpdatePrecioCommand = {};
+      for (const c of r.cambios) cmd[c.campo] = c.despues;
+      aplicar.push({ existing, cmd });
+    }
+    if (aplicar.length === 0) return { actualizados: 0 };
+
+    await this.uow.run(
+      async () => {
+        for (const { existing, cmd } of aplicar) {
+          await this.aplicarCambios(existing, cmd);
+        }
+      },
+      { timeout: 30000 },
+    );
+
+    for (const { existing } of aplicar) {
+      await this.auditarEdicion(existing, userId);
+    }
+    return { actualizados: aplicar.length };
+  }
+
+  private async revisar(filas: FilaPrecioImport[]) {
+    exigirLimiteImportacion(filas.length);
+    const variantes = await this.catalog.variantesPublicadas();
+    const actuales: (PrecioProducto | null)[] = [];
+    const revisiones: RevisionFilaPrecio[] = [];
+    for (let i = 0; i < filas.length; i++) {
+      const fila = filas[i];
+      const actual = await this.preciosRepository.findByModeloEstilo(
+        fila.modelo,
+        fila.estilo,
+      );
+      const nombre = combineMarcaModelo(fila.marca, fila.modelo);
+      const publicado = variantes.some(
+        (v) =>
+          mismoModelo(v.nombre, nombre) && mismoEstilo(v.estilo, fila.estilo),
+      );
+      actuales.push(actual);
+      revisiones.push(revisarFilaPrecio(i, fila, actual, publicado));
+    }
+    return { revisiones, actuales };
+  }
+
+  /** Escribe los cambios y propaga el precio público al catálogo (sin auditoría). */
+  private async aplicarCambios(
+    existing: PrecioProducto,
+    cmd: UpdatePrecioCommand,
+  ) {
     const costoUnitario = cmd.costoUnitario ?? existing.costoUnitario;
     const costoAdicional = cmd.costoAdicional ?? existing.costoAdicional;
 
-    const precio = await this.preciosRepository.update(id, {
+    const precio = await this.preciosRepository.update(existing.id, {
       costoUnitario,
       costoAdicional,
       costoTotal: calcularCostoTotal(costoUnitario, costoAdicional),
@@ -121,23 +219,24 @@ export class PreciosService {
           : existing.precioCierre,
     });
 
-    const nombre = combineMarcaModelo(existing.marca, existing.modelo);
     if (cmd.precioPublico != null) {
       await this.catalog.actualizarPrecioPublico(
-        nombre,
+        combineMarcaModelo(existing.marca, existing.modelo),
         existing.estilo,
         cmd.precioPublico,
       );
     }
+    return precio;
+  }
 
+  private async auditarEdicion(existing: PrecioProducto, userId?: string) {
+    const nombre = combineMarcaModelo(existing.marca, existing.modelo);
     await this.audit.log(
       'EDITAR',
       'precio',
-      id,
+      existing.id,
       `Precios editados: ${nombre}${existing.estilo ? ` (${existing.estilo})` : ''}`,
       userId,
     );
-
-    return precio;
   }
 }

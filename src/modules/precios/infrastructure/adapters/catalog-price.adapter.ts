@@ -13,4 +13,9 @@ export class CatalogPriceAdapter implements CatalogPricePort {
   ) {
     return this.catalog.actualizarPrecioPublico(nombreCompleto, estilo, precio);
   }
+
+  async variantesPublicadas() {
+    const variantes = await this.catalog.variantes();
+    return variantes.map((v) => ({ nombre: v.nombre, estilo: v.estilo }));
+  }
 }
