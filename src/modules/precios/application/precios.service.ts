@@ -182,6 +182,18 @@ export class PreciosService {
     const revisiones: RevisionFilaPrecio[] = [];
     for (let i = 0; i < filas.length; i++) {
       const fila = filas[i];
+      if (normalizarEstilo(fila.estilo) === '') {
+        actuales.push(null);
+        revisiones.push({
+          indice: i,
+          estado: 'error',
+          mensajes: ['Indica el estilo.'],
+          cambios: [],
+          avisoCostoUnitario: null,
+          noPublicado: false,
+        });
+        continue;
+      }
       const primera = filas.findIndex(
         (f) =>
           mismoModelo(f.modelo, fila.modelo) &&

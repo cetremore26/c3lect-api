@@ -121,7 +121,7 @@ export class ComprasService {
           } catch (e) {
             if (e instanceof DomainError) {
               throw new BusinessRuleViolation(
-                `${combineMarcaModelo(cmd.marca, cmd.modelo)} (${cmd.estilo}): ${e.message}`,
+                `${combineMarcaModelo(cmd.marca, cmd.modelo)} (${cmd.estilo}): ${e.message} Regístrala con el formulario de compra.`,
               );
             }
             throw e;

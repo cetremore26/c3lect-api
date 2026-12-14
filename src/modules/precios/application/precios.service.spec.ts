@@ -279,6 +279,21 @@ describe('PreciosService', () => {
       expect(filas[1].noPublicado).toBe(true);
     });
 
+    it('revisarImportacion marca error una fila sin estilo y no la busca', async () => {
+      repository.findByModeloEstilo.mockResolvedValue(actual);
+      catalog.variantesPublicadas.mockResolvedValue([]);
+
+      const { filas } = await service.revisarImportacion([
+        { ...fila, estilo: '  ' },
+        { ...fila, estilo: 'N/A' },
+      ]);
+
+      expect(filas[0].estado).toBe('error');
+      expect(filas[0].mensajes).toEqual(['Indica el estilo.']);
+      expect(filas[1].estado).toBe('error');
+      expect(repository.findByModeloEstilo).not.toHaveBeenCalled();
+    });
+
     it('importar aplica solo las filas que cambian, en UNA uow con timeout 30000', async () => {
       repository.findByModeloEstilo.mockResolvedValue(actual);
       repository.update.mockResolvedValue({ id: 'p1' });

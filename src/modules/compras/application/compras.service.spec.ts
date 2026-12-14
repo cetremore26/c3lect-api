@@ -372,6 +372,11 @@ describe('ComprasService importación', () => {
     expect((error as Error).message.startsWith('Curren 8427 (Negro): ')).toBe(
       true,
     );
+    expect(
+      (error as Error).message.endsWith(
+        ' Regístrala con el formulario de compra.',
+      ),
+    ).toBe(true);
   });
 
   it('importar audita una entrada CREAR por compra después de la transacción', async () => {
