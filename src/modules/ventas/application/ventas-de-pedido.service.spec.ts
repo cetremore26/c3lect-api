@@ -15,6 +15,7 @@ function makeService() {
       (_modelo: string, _estilo: string | null, costoUnitario: number) =>
         Promise.resolve(costoUnitario + 25028),
     ),
+    costoTotalSiExiste: jest.fn().mockResolvedValue(null),
   };
   const service = new VentasDePedidoService(repo as any, events, costos);
   return { service, repo, events, costos };

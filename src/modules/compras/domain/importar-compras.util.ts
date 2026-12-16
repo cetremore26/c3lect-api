@@ -1,6 +1,4 @@
-import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
 import { mismoEstilo, mismoModelo } from '../../../shared/domain/estilo.util';
-import { MAX_FILAS_IMPORTACION } from '../../../shared/domain/importacion.util';
 import { exigirEstiloDeCompra } from './compras.util';
 
 export interface FilaCompraImport {
@@ -41,17 +39,6 @@ export function categoriaCanonica(
 ): 'Reloj' | 'Perfume' | 'Accesorio' | null {
   const clave = (categoria ?? '').trim().toLowerCase();
   return CATEGORIAS.find((c) => c.toLowerCase() === clave) ?? null;
-}
-
-export function exigirLimiteImportacion(n: number): void {
-  if (n === 0) {
-    throw new BusinessRuleViolation('No hay filas para importar.');
-  }
-  if (n > MAX_FILAS_IMPORTACION) {
-    throw new BusinessRuleViolation(
-      `Se pueden importar hasta ${MAX_FILAS_IMPORTACION} filas a la vez.`,
-    );
-  }
 }
 
 function fechaValida(fecha: string): boolean {

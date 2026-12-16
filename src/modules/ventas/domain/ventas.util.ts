@@ -55,7 +55,7 @@ export function agruparUnidadesPorModelo(
   return [...lineas.values()];
 }
 
-const CANALES_DIGITALES = ['WhatsApp', 'Instagram'];
+const CANALES_DIGITALES = ['WhatsApp', 'Instagram', 'Facebook'];
 
 // Le devuelve a Meta la señal de las ventas que se cierran por chat — sin
 // esto, Meta solo ve las compras del checkout web y optimiza las campañas

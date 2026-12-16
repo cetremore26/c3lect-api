@@ -52,6 +52,16 @@ describe('esElegibleParaMetaOffline', () => {
     ).toBe(true);
   });
 
+  it('elegible: Facebook', () => {
+    expect(
+      esElegibleParaMetaOffline({
+        fuente: 'Facebook',
+        celular: '3001234567',
+        precioVenta: 1,
+      }),
+    ).toBe(true);
+  });
+
   it('no elegible: fuente no digital', () => {
     expect(
       esElegibleParaMetaOffline({

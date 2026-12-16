@@ -1,3 +1,4 @@
+import type { VentaParaComparar } from '../../domain/importar-ventas.util';
 import type { VentaUpdatePlan } from '../../domain/ventas.util';
 
 export const VENTAS_REPOSITORY = Symbol('VENTAS_REPOSITORY');
@@ -48,6 +49,10 @@ export interface VentasRepositoryPort {
   remove(id: string): Promise<void>;
   removeByOrderId(orderId: string): Promise<void>;
   modelosVendidos(): Promise<{ modelo: string; estilo: string | null }[]>;
+  /** Toma el bloqueo (de transacción) que serializa las importaciones de ventas. */
+  bloquearImportacion(): Promise<void>;
+  /** Ventas de esos días, con los campos que sirven para compararlas. */
+  findEnFechas(fechas: Date[]): Promise<VentaParaComparar[]>;
   /** Cambia el estilo de las ventas de la variante; devuelve cuántas. */
   renombrarEstilo(renombre: RenombreDeEstilo): Promise<number>;
 }

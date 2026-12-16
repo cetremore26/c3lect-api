@@ -10,4 +10,11 @@ export interface CostoProductoPort {
     estilo: string | null,
     costoUnitario: number,
   ): Promise<number>;
+
+  // Costo total de la variante en precios, o null si no tiene fila (sin
+  // valor por defecto).
+  costoTotalSiExiste(
+    modelo: string,
+    estilo: string | null,
+  ): Promise<number | null>;
 }
