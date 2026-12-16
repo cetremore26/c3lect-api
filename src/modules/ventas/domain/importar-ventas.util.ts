@@ -1,4 +1,6 @@
+import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
 import { mismoEstilo, mismoModelo } from '../../../shared/domain/estilo.util';
+import { MAX_FILAS_IMPORTACION } from '../../../shared/domain/importacion.util';
 import { exigirEstiloDeVenta } from './ventas.util';
 
 export interface FilaVentaImport {
@@ -92,6 +94,17 @@ export function estadoFinalVenta(
   estado: string,
 ): string {
   return precioVenta > 0 && abono >= precioVenta ? 'Pagado' : estado;
+}
+
+export function exigirLimiteImportacion(n: number): void {
+  if (n === 0) {
+    throw new BusinessRuleViolation('No hay filas para importar.');
+  }
+  if (n > MAX_FILAS_IMPORTACION) {
+    throw new BusinessRuleViolation(
+      `Se pueden importar hasta ${MAX_FILAS_IMPORTACION} filas a la vez.`,
+    );
+  }
 }
 
 function fechaValida(fecha: string): boolean {

@@ -1,5 +1,6 @@
 import {
   BusinessRuleViolation,
+  ConflictError,
   NotFoundError,
 } from '../../../shared/domain/domain-error';
 import { fakeEventBus, fakeUnitOfWork } from '../../../shared/testing/fakes';
@@ -17,12 +18,18 @@ function makeService() {
     removeByOrderId: jest.fn(),
     modelosVendidos: jest.fn(),
     renombrarEstilo: jest.fn().mockResolvedValue(0),
+    findEnFechas: jest.fn().mockResolvedValue([]),
+    bloquearImportacion: jest.fn().mockResolvedValue(undefined),
+  };
+  const costos = {
+    costoTotal: jest.fn(),
+    costoTotalSiExiste: jest.fn().mockResolvedValue(50000),
   };
   const uow = fakeUnitOfWork();
   const events = fakeEventBus();
   const audit = { log: jest.fn().mockResolvedValue(undefined) };
-  const service = new VentasService(repository, uow, events, audit);
-  return { service, repository, uow, events, audit };
+  const service = new VentasService(repository, uow, events, audit, costos);
+  return { service, repository, uow, events, audit, costos };
 }
 
 const dtoBase = {
@@ -264,5 +271,251 @@ describe('VentasService.renombrarEstilo', () => {
     await service.renombrarEstilo(renombre);
 
     expect(repository.renombrarEstilo).toHaveBeenCalledWith(renombre);
+  });
+});
+
+describe('VentasService importación', () => {
+  const fila = {
+    fecha: '2026-01-05',
+    cliente: 'James Toro',
+    celular: '',
+    marca: 'Lattafa',
+    modelo: 'Art Of Universe 3.4 EDP U',
+    estilo: 'Cítrico',
+    precioVenta: 100000,
+    costoProducto: 40000,
+    costoEnvio: 0,
+    abono: 100000,
+    fuente: 'whatsapp',
+    estado: 'pagado',
+  };
+  const otra = {
+    ...fila,
+    cliente: 'Ana Gómez',
+    abono: 30000,
+    estado: 'Abonado',
+  };
+  const guardada = {
+    id: 'v-vieja',
+    orderId: null,
+    fecha: new Date('2026-01-05'),
+    cliente: 'James Toro',
+    modelo: 'Art Of Universe 3.4 EDP U',
+    estilo: 'Cítrico',
+    precioVenta: 100000,
+    abono: 20000,
+    estado: 'Abonado',
+    createdAt: new Date('2026-01-05T10:00:00Z'),
+  };
+  const existenteCompleta = {
+    fecha: new Date('2026-01-05'),
+    cliente: 'James Toro',
+    celular: null,
+    marca: 'Lattafa',
+    modelo: 'Art Of Universe 3.4 EDP U',
+    estilo: 'Cítrico',
+    precioVenta: 100000,
+    costoProducto: 50000,
+    costoEnvio: 0,
+    abono: 20000,
+    fuente: null,
+    estado: 'Abonado',
+  };
+
+  it('revisarImportacion pide el costo por fila y consulta solo las fechas pegadas', async () => {
+    const { service, repository, costos } = makeService();
+
+    const r = await service.revisarImportacion([
+      fila,
+      otra,
+      { ...fila, fecha: '2026-01-06' },
+    ]);
+
+    expect(repository.findEnFechas).toHaveBeenCalledWith([
+      new Date('2026-01-05'),
+      new Date('2026-01-06'),
+    ]);
+    expect(costos.costoTotalSiExiste).toHaveBeenCalledTimes(3);
+    expect(costos.costoTotalSiExiste).toHaveBeenCalledWith(
+      'Art Of Universe 3.4 EDP U',
+      'Cítrico',
+    );
+    expect(r.filas.map((f) => f.estado)).toEqual(['nueva', 'nueva', 'nueva']);
+  });
+
+  it('importar rechaza con "Fila N" si alguna tiene error, sin abrir la transacción', async () => {
+    const { service, uow } = makeService();
+
+    const error = await service
+      .importar([{ ...fila, cliente: ' ' }])
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(BusinessRuleViolation);
+    expect((error as Error).message).toContain('Fila 1: ');
+    expect(uow.run).not.toHaveBeenCalled();
+  });
+
+  it('importar rechaza con ConflictError si alguna ya está registrada y no escribe', async () => {
+    const { service, repository, uow } = makeService();
+    repository.findEnFechas.mockResolvedValue([{ ...guardada, abono: 100000 }]);
+
+    const error = await service.importar([fila]).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ConflictError);
+    expect((error as Error).message).toBe(
+      'Algunas ventas ya están registradas; vuelve a revisar.',
+    );
+    expect(uow.run).not.toHaveBeenCalled();
+  });
+
+  it('una fila vieja con menos abono que la app no actualiza nada', async () => {
+    const { service, repository } = makeService();
+    repository.findEnFechas.mockResolvedValue([guardada]);
+
+    await expect(
+      service.importar([{ ...fila, abono: 10000, estado: 'Abonado' }]),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(repository.update).not.toHaveBeenCalled();
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it('importar toma el bloqueo, vuelve a revisar y recién entonces escribe, en una uow con timeout 60000', async () => {
+    const { service, repository, uow } = makeService();
+    const orden: string[] = [];
+    repository.bloquearImportacion.mockImplementation(() => {
+      orden.push('bloqueo');
+      return Promise.resolve();
+    });
+    repository.findEnFechas.mockImplementation(() => {
+      orden.push('revision');
+      return Promise.resolve([]);
+    });
+    repository.create.mockImplementation(() => {
+      orden.push('escritura');
+      return Promise.resolve({ id: 'v' });
+    });
+
+    await service.importar([fila]);
+
+    expect(orden).toEqual(['revision', 'bloqueo', 'revision', 'escritura']);
+    expect(uow.run).toHaveBeenCalledTimes(1);
+    expect(uow.run).toHaveBeenCalledWith(expect.any(Function), {
+      timeout: 60000,
+    });
+  });
+
+  it('si la re-revisión dentro del bloqueo da repetida, 409 y ninguna escritura', async () => {
+    const { service, repository } = makeService();
+    repository.findEnFechas
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ ...guardada, abono: 100000 }]);
+
+    await expect(service.importar([fila])).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    expect(repository.bloquearImportacion).toHaveBeenCalledTimes(1);
+    expect(repository.create).not.toHaveBeenCalled();
+    expect(repository.update).not.toHaveBeenCalled();
+  });
+
+  it('una fila nueva se crea con el costo de la revisión, estado final, fuente canónica y VentaManualRegistrada', async () => {
+    const { service, repository, events } = makeService();
+    repository.create.mockResolvedValue({ id: 'v1' });
+
+    await service.importar([{ ...fila, estado: 'abonado' }]);
+
+    expect(repository.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cliente: 'James Toro',
+        celular: null,
+        costoProducto: 50000,
+        estado: 'Pagado',
+        fuente: 'WhatsApp',
+        estilo: 'Cítrico',
+        saldoPendiente: 0,
+      }),
+    );
+    expect(events.of(VentaManualRegistrada)).toHaveLength(1);
+  });
+
+  it('una fila cambia_abono actualiza abono y estado por la ruta de update, sin eventos', async () => {
+    const { service, repository, events } = makeService();
+    repository.findEnFechas.mockResolvedValue([guardada]);
+    repository.findById.mockResolvedValue(existenteCompleta);
+    repository.update.mockResolvedValue({
+      id: 'v-vieja',
+      modelo: 'Art Of Universe 3.4 EDP U',
+      cliente: 'James Toro',
+    });
+
+    await expect(service.importar([fila])).resolves.toEqual({
+      creadas: 0,
+      actualizadas: 1,
+    });
+
+    expect(repository.update).toHaveBeenCalledWith(
+      'v-vieja',
+      expect.objectContaining({ abono: 100000, estado: 'Pagado' }),
+    );
+    expect(repository.create).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
+  });
+
+  it('un rechazo de inventario en la fila k nombra la venta y propaga (la transacción se revierte)', async () => {
+    const { service, repository, events, audit } = makeService();
+    repository.create.mockResolvedValue({ id: 'v' });
+    events.publish.mockRejectedValueOnce(
+      new BusinessRuleViolation('Sin stock suficiente.'),
+    );
+
+    const error = await service.importar([fila, otra]).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(BusinessRuleViolation);
+    expect(
+      (error as Error).message.startsWith(
+        'Lattafa Art Of Universe 3.4 EDP U (Cítrico) — James Toro: ',
+      ),
+    ).toBe(true);
+    expect((error as Error).message).toContain('Sin stock suficiente.');
+    expect(audit.log).not.toHaveBeenCalled();
+  });
+
+  it('audita después de la transacción con el texto de create y de update', async () => {
+    const { service, repository, audit, uow } = makeService();
+    repository.findEnFechas.mockResolvedValue([guardada]);
+    repository.findById.mockResolvedValue(existenteCompleta);
+    repository.update.mockResolvedValue({
+      id: 'v-vieja',
+      modelo: 'Art Of Universe 3.4 EDP U',
+      cliente: 'James Toro',
+    });
+    repository.create.mockResolvedValue({ id: 'v-nueva' });
+    let auditoriasAntesDeCerrar = -1;
+    uow.run.mockImplementationOnce(async (work: () => Promise<unknown>) => {
+      const r = await work();
+      auditoriasAntesDeCerrar = audit.log.mock.calls.length;
+      return r;
+    });
+
+    await expect(service.importar([fila, otra], 'user-1')).resolves.toEqual({
+      creadas: 1,
+      actualizadas: 1,
+    });
+
+    expect(auditoriasAntesDeCerrar).toBe(0);
+    expect(audit.log).toHaveBeenCalledWith(
+      'CREAR',
+      'venta',
+      'v-nueva',
+      'Nueva venta: Lattafa Art Of Universe 3.4 EDP U — Ana Gómez (Abonado)',
+      'user-1',
+    );
+    expect(audit.log).toHaveBeenCalledWith(
+      'EDITAR',
+      'venta',
+      'v-vieja',
+      'Venta editada: Art Of Universe 3.4 EDP U — James Toro | Abono: 100000 | Estado: Pagado',
+      'user-1',
+    );
   });
 });

@@ -10,7 +10,11 @@ import {
   Venta,
   VentasRepositoryPort,
 } from '../../application/ports/ventas-repository.port';
+import { VentaParaComparar } from '../../domain/importar-ventas.util';
 import { VentaUpdatePlan } from '../../domain/ventas.util';
+
+/** Clave fija del bloqueo que serializa las importaciones de ventas. */
+export const CLAVE_BLOQUEO_IMPORTAR_VENTAS = 7301002;
 
 @Injectable()
 export class VentasRepository implements VentasRepositoryPort {
@@ -66,6 +70,31 @@ export class VentasRepository implements VentasRepositoryPort {
   modelosVendidos(): Promise<{ modelo: string; estilo: string | null }[]> {
     return this.db.client.historicalSale.findMany({
       select: { modelo: true, estilo: true },
+    });
+  }
+
+  async bloquearImportacion(): Promise<void> {
+    // Bloqueo de la transacción en curso: se libera solo al confirmar o
+    // revertir, así que dos importaciones simultáneas se turnan.
+    await this.db.client
+      .$executeRaw`SELECT pg_advisory_xact_lock(${CLAVE_BLOQUEO_IMPORTAR_VENTAS}::bigint)`;
+  }
+
+  findEnFechas(fechas: Date[]): Promise<VentaParaComparar[]> {
+    return this.db.client.historicalSale.findMany({
+      where: { fecha: { in: fechas } },
+      select: {
+        id: true,
+        orderId: true,
+        fecha: true,
+        cliente: true,
+        modelo: true,
+        estilo: true,
+        precioVenta: true,
+        abono: true,
+        estado: true,
+        createdAt: true,
+      },
     });
   }
 
