@@ -1,4 +1,5 @@
 import type { CreateVentaCommand } from '../../../application/ventas.service';
+import { FUENTES_VENTA } from '../../../domain/importar-ventas.util';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsDateString,
@@ -61,9 +62,7 @@ export class CreateVentaDto implements CreateVentaCommand {
   @Min(0)
   abono: number;
 
-  @ApiPropertyOptional({
-    enum: ['WhatsApp', 'Presencial', 'Referido', 'Instagram'],
-  })
+  @ApiPropertyOptional({ enum: FUENTES_VENTA })
   @IsOptional()
   @IsString()
   @MaxLength(50)
