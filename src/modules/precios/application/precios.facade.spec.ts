@@ -61,3 +61,37 @@ describe('PreciosFacade.costoTotal', () => {
     );
   });
 });
+
+describe('PreciosFacade.costoTotalSiExiste', () => {
+  it('con fila del estilo, devuelve su costo total', async () => {
+    const { facade } = makeFacade([precio('Silver', 70028), precio('', 1)]);
+
+    await expect(
+      facade.costoTotalSiExiste('9094 (Dama)', 'Silver'),
+    ).resolves.toBe(70028);
+  });
+
+  it('sin fila del estilo pero con fila sin estilo, devuelve la de sin estilo', async () => {
+    const { facade } = makeFacade([precio('', 488000)]);
+
+    await expect(
+      facade.costoTotalSiExiste('9094 (Dama)', 'Oro Rosa'),
+    ).resolves.toBe(488000);
+  });
+
+  it('sin ninguna fila, devuelve null', async () => {
+    const { facade } = makeFacade([]);
+
+    await expect(
+      facade.costoTotalSiExiste('Nuevo', 'Negro'),
+    ).resolves.toBeNull();
+  });
+
+  it('sin estilo busca solo la fila sin estilo', async () => {
+    const { facade } = makeFacade([precio('Silver', 70028)]);
+
+    await expect(
+      facade.costoTotalSiExiste('9094 (Dama)', null),
+    ).resolves.toBeNull();
+  });
+});

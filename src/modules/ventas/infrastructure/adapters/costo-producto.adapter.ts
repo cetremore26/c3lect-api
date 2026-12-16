@@ -13,4 +13,11 @@ export class CostoProductoAdapter implements CostoProductoPort {
   ): Promise<number> {
     return this.precios.costoTotal(modelo, estilo, costoUnitario);
   }
+
+  costoTotalSiExiste(
+    modelo: string,
+    estilo: string | null,
+  ): Promise<number | null> {
+    return this.precios.costoTotalSiExiste(modelo, estilo);
+  }
 }
