@@ -1,8 +1,6 @@
-import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
 import {
   categoriaCanonica,
   CompraParaComparar,
-  exigirLimiteImportacion,
   FilaCompraImport,
   revisarFilasCompra,
 } from './importar-compras.util';
@@ -112,13 +110,5 @@ describe('revisarFilasCompra', () => {
       [],
     );
     expect(r.map((x) => x.estado)).toEqual(['error', 'error']);
-  });
-});
-
-describe('exigirLimiteImportacion', () => {
-  it('rechaza 0 y más de 200 filas', () => {
-    expect(() => exigirLimiteImportacion(201)).toThrow(BusinessRuleViolation);
-    expect(() => exigirLimiteImportacion(0)).toThrow(BusinessRuleViolation);
-    expect(() => exigirLimiteImportacion(200)).not.toThrow();
   });
 });

@@ -1,18 +1,3 @@
-import { BusinessRuleViolation } from '../../../shared/domain/domain-error';
-import { MAX_FILAS_IMPORTACION } from '../../../shared/domain/importacion.util';
-
-/** Rechaza un lote vacío o mayor al tope. */
-export function exigirLimiteImportacion(n: number): void {
-  if (n === 0) {
-    throw new BusinessRuleViolation('No hay filas para importar.');
-  }
-  if (n > MAX_FILAS_IMPORTACION) {
-    throw new BusinessRuleViolation(
-      `Se pueden importar hasta ${MAX_FILAS_IMPORTACION} filas a la vez.`,
-    );
-  }
-}
-
 /** Fila de precios pegada desde el Excel. */
 export interface FilaPrecioImport {
   marca: string;

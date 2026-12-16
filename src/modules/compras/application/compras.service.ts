@@ -12,6 +12,7 @@ import {
   NotFoundError,
 } from '../../../shared/domain/domain-error';
 import { normalizarEstilo } from '../../../shared/domain/estilo.util';
+import { exigirLimiteImportacion } from '../../../shared/domain/importacion.util';
 import { combineMarcaModelo } from '../../../shared/domain/marca-modelo.util';
 import { CompraCorregida, CompraRegistrada } from '../domain/compra-events';
 import {
@@ -23,7 +24,6 @@ import {
 } from '../domain/compras.util';
 import {
   categoriaCanonica,
-  exigirLimiteImportacion,
   revisarFilasCompra,
 } from '../domain/importar-compras.util';
 import type {

@@ -347,7 +347,7 @@ describe('VentasService importación', () => {
     const { service, uow } = makeService();
 
     const error = await service
-      .importar([{ ...fila, cliente: ' ' }])
+      .importar([{ ...fila, cliente: ' ' }], [0])
       .catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(BusinessRuleViolation);
@@ -359,7 +359,7 @@ describe('VentasService importación', () => {
     const { service, repository, uow } = makeService();
     repository.findEnFechas.mockResolvedValue([{ ...guardada, abono: 100000 }]);
 
-    const error = await service.importar([fila]).catch((e: unknown) => e);
+    const error = await service.importar([fila], [0]).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(ConflictError);
     expect((error as Error).message).toBe(
@@ -373,7 +373,7 @@ describe('VentasService importación', () => {
     repository.findEnFechas.mockResolvedValue([guardada]);
 
     await expect(
-      service.importar([{ ...fila, abono: 10000, estado: 'Abonado' }]),
+      service.importar([{ ...fila, abono: 10000, estado: 'Abonado' }], [0]),
     ).rejects.toBeInstanceOf(ConflictError);
     expect(repository.update).not.toHaveBeenCalled();
     expect(repository.create).not.toHaveBeenCalled();
@@ -395,7 +395,7 @@ describe('VentasService importación', () => {
       return Promise.resolve({ id: 'v' });
     });
 
-    await service.importar([fila]);
+    await service.importar([fila], [0]);
 
     expect(orden).toEqual(['revision', 'bloqueo', 'revision', 'escritura']);
     expect(uow.run).toHaveBeenCalledTimes(1);
@@ -410,7 +410,7 @@ describe('VentasService importación', () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ ...guardada, abono: 100000 }]);
 
-    await expect(service.importar([fila])).rejects.toBeInstanceOf(
+    await expect(service.importar([fila], [0])).rejects.toBeInstanceOf(
       ConflictError,
     );
     expect(repository.bloquearImportacion).toHaveBeenCalledTimes(1);
@@ -422,7 +422,7 @@ describe('VentasService importación', () => {
     const { service, repository, events } = makeService();
     repository.create.mockResolvedValue({ id: 'v1' });
 
-    await service.importar([{ ...fila, estado: 'abonado' }]);
+    await service.importar([{ ...fila, estado: 'abonado' }], [0]);
 
     expect(repository.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -448,7 +448,7 @@ describe('VentasService importación', () => {
       cliente: 'James Toro',
     });
 
-    await expect(service.importar([fila])).resolves.toEqual({
+    await expect(service.importar([fila], [0])).resolves.toEqual({
       creadas: 0,
       actualizadas: 1,
     });
@@ -468,7 +468,9 @@ describe('VentasService importación', () => {
       new BusinessRuleViolation('Sin stock suficiente.'),
     );
 
-    const error = await service.importar([fila, otra]).catch((e: unknown) => e);
+    const error = await service
+      .importar([fila, otra], [0, 1])
+      .catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(BusinessRuleViolation);
     expect(
@@ -497,7 +499,9 @@ describe('VentasService importación', () => {
       return r;
     });
 
-    await expect(service.importar([fila, otra], 'user-1')).resolves.toEqual({
+    await expect(
+      service.importar([fila, otra], [0, 1], 'user-1'),
+    ).resolves.toEqual({
       creadas: 1,
       actualizadas: 1,
     });
@@ -517,5 +521,87 @@ describe('VentasService importación', () => {
       'Venta editada: Art Of Universe 3.4 EDP U — James Toro | Abono: 100000 | Estado: Pagado',
       'user-1',
     );
+  });
+
+  describe('filas incluidas', () => {
+    const sinAbono = { ...fila, abono: 0, estado: 'Pendiente' };
+    const vendida = { ...guardada, abono: 0, estado: 'Pendiente' };
+
+    it('app [S abono 0], filas [0, 0], incluida solo la segunda: crea una y no da 409', async () => {
+      const { service, repository } = makeService();
+      repository.findEnFechas.mockResolvedValue([vendida]);
+      repository.create.mockResolvedValue({ id: 'v2' });
+
+      await expect(
+        service.importar([sinAbono, { ...sinAbono }], [1]),
+      ).resolves.toEqual({ creadas: 1, actualizadas: 0 });
+
+      expect(repository.create).toHaveBeenCalledTimes(1);
+      expect(repository.update).not.toHaveBeenCalled();
+    });
+
+    it('app [S abono 0], filas [0, 50000], incluida solo la segunda: crea y no sube el abono de S', async () => {
+      const { service, repository } = makeService();
+      repository.findEnFechas.mockResolvedValue([vendida]);
+      repository.create.mockResolvedValue({ id: 'v2' });
+
+      await expect(
+        service.importar(
+          [sinAbono, { ...sinAbono, abono: 50000, estado: 'Abonado' }],
+          [1],
+        ),
+      ).resolves.toEqual({ creadas: 1, actualizadas: 0 });
+
+      expect(repository.create).toHaveBeenCalledTimes(1);
+      expect(repository.update).not.toHaveBeenCalled();
+    });
+
+    it('una incluida repetida da 409; una repetida no incluida no bloquea', async () => {
+      const { service, repository } = makeService();
+      repository.findEnFechas.mockResolvedValue([
+        { ...guardada, abono: 100000 },
+      ]);
+      repository.create.mockResolvedValue({ id: 'v' });
+
+      await expect(service.importar([fila], [0])).rejects.toBeInstanceOf(
+        ConflictError,
+      );
+      await expect(service.importar([fila, otra], [1])).resolves.toEqual({
+        creadas: 1,
+        actualizadas: 0,
+      });
+    });
+
+    it('una incluida con error da 400 "Fila N"; una con error no incluida no bloquea', async () => {
+      const { service, repository, uow } = makeService();
+      repository.create.mockResolvedValue({ id: 'v' });
+      const mala = { ...fila, cliente: ' ' };
+
+      const error = await service.importar([fila, mala], [1]).catch((e) => e);
+      expect(error).toBeInstanceOf(BusinessRuleViolation);
+      expect((error as Error).message).toContain('Fila 2: ');
+      expect(uow.run).not.toHaveBeenCalled();
+
+      await expect(service.importar([mala, otra], [1])).resolves.toEqual({
+        creadas: 1,
+        actualizadas: 0,
+      });
+    });
+
+    it.each([
+      ['vacías', []],
+      ['fuera de rango', [2]],
+      ['negativas', [-1]],
+      ['repetidas', [0, 0]],
+      ['no enteras', [0.5]],
+    ])('índices incluidos %s dan 400 sin escribir', async (_n, incluidas) => {
+      const { service, repository, uow } = makeService();
+
+      await expect(
+        service.importar([fila, otra], incluidas),
+      ).rejects.toBeInstanceOf(BusinessRuleViolation);
+      expect(uow.run).not.toHaveBeenCalled();
+      expect(repository.create).not.toHaveBeenCalled();
+    });
   });
 });

@@ -12,10 +12,10 @@ import {
   NotFoundError,
 } from '../../../shared/domain/domain-error';
 import { normalizarEstilo } from '../../../shared/domain/estilo.util';
+import { exigirLimiteImportacion } from '../../../shared/domain/importacion.util';
 import { combineMarcaModelo } from '../../../shared/domain/marca-modelo.util';
 import { calcGananciaPorVenta } from '../domain/ganancia';
 import {
-  exigirLimiteImportacion,
   fuenteCanonica,
   revisarFilasVenta,
 } from '../domain/importar-ventas.util';
@@ -87,23 +87,30 @@ export class VentasService {
   }
 
   /**
-   * Importa las filas que el admin dejó marcadas, todas o ninguna: crea las
-   * ventas nuevas y sube el abono de las que ya están. Si alguna es errónea
-   * o ya está registrada se rechaza el lote antes de escribir.
+   * Importa las filas incluidas, todas o ninguna: crea las ventas nuevas y
+   * sube el abono de las que ya están. `filas` son todas las que se revisaron
+   * (el emparejamiento depende de todo lo pegado) e `incluidas` los índices
+   * a aplicar. Si alguna incluida es errónea o ya está registrada se rechaza
+   * el lote antes de escribir; las demás se ignoran.
    */
   async importar(
     filas: FilaVentaImport[],
+    incluidas: number[],
     userId?: string,
   ): Promise<{ creadas: number; actualizadas: number }> {
     exigirLimiteImportacion(filas.length);
-    this.exigirAplicable(await this.revisar(filas));
+    this.exigirIndices(filas.length, incluidas);
+    this.exigirAplicable(await this.revisar(filas), incluidas);
 
     const resultado = await this.uow.run(
       async () => {
         // Serializa las importaciones y vuelve a mirar las repetidas ya con
         // el bloqueo: otra importación pudo escribir lo mismo mientras tanto.
         await this.ventasRepository.bloquearImportacion();
-        const revision = this.exigirAplicable(await this.revisar(filas));
+        const revision = this.exigirAplicable(
+          await this.revisar(filas),
+          incluidas,
+        );
 
         const creadas: { id: string; cmd: CreateVentaCommand }[] = [];
         const actualizadas: {
@@ -166,8 +173,31 @@ export class VentasService {
     };
   }
 
-  // Rechaza el lote entero si alguna fila es errónea o ya está registrada.
-  private exigirAplicable(revision: RevisionFilaVenta[]) {
+  private exigirIndices(total: number, incluidas: number[]) {
+    if (incluidas.length === 0) {
+      throw new BusinessRuleViolation('No hay filas incluidas para importar.');
+    }
+    const vistos = new Set<number>();
+    for (const i of incluidas) {
+      if (!Number.isInteger(i) || i < 0 || i >= total) {
+        throw new BusinessRuleViolation(
+          `La fila incluida ${i} no existe entre las filas enviadas.`,
+        );
+      }
+      if (vistos.has(i)) {
+        throw new BusinessRuleViolation(
+          `La fila ${i + 1} está incluida dos veces.`,
+        );
+      }
+      vistos.add(i);
+    }
+  }
+
+  // Rechaza el lote entero si alguna fila incluida es errónea o ya está
+  // registrada; devuelve la revisión de las incluidas, en orden de fila.
+  private exigirAplicable(todas: RevisionFilaVenta[], incluidas: number[]) {
+    const conjunto = new Set(incluidas);
+    const revision = todas.filter((r) => conjunto.has(r.indice));
     const errores = revision.filter((r) => r.estado === 'error');
     if (errores.length > 0) {
       throw new BusinessRuleViolation(
