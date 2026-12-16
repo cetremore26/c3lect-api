@@ -240,4 +240,104 @@ describe('revisarFilasVenta', () => {
       'Se guarda como Pagado: el abono cubre el precio.',
     );
   });
+
+  describe('filas emparejadas no llevan avisos de costo ni de Pagado', () => {
+    const cubierta = {
+      abono: 233000,
+      estado: 'Abonado',
+      costoProducto: 135028,
+    };
+
+    it('repetida: sin avisos de costo', () => {
+      const [r] = revisarFilasVenta(
+        [fila({ costoProducto: 135028 })],
+        [existente()],
+        [127028],
+      );
+      expect(r.estado).toBe('repetida');
+      expect(r.avisos).toEqual([]);
+    });
+    it('repetida con el costo faltando en la app: sin aviso', () => {
+      const [r] = revisarFilasVenta([fila()], [existente()], [null]);
+      expect(r.estado).toBe('repetida');
+      expect(r.avisos).toEqual([]);
+    });
+    it('cambia_abono: sin avisos de costo ni de Pagado', () => {
+      const [r] = revisarFilasVenta([fila(cubierta)], [existente()], [127028]);
+      expect(r.estado).toBe('cambia_abono');
+      expect(r.avisos).toEqual([]);
+    });
+    it('abono menor: solo el aviso del abono', () => {
+      const [r] = revisarFilasVenta(
+        [fila({ abono: 50000, estado: 'Abonado', costoProducto: 135028 })],
+        [existente({ abono: 100000, estado: 'Abonado' })],
+        [127028],
+      );
+      expect(r.avisos).toEqual([
+        'En la app el abono es mayor (100.000); no se cambia.',
+      ]);
+    });
+    it('tienda web: solo el aviso de la tienda', () => {
+      const [r] = revisarFilasVenta(
+        [fila(cubierta)],
+        [existente({ orderId: 'ord-1' })],
+        [127028],
+      );
+      expect(r.avisos).toEqual([
+        'Venta de la tienda web: no se cambia desde la importación.',
+      ]);
+    });
+    it('nueva y repetida_en_lo_pegado conservan sus avisos', () => {
+      const rs = revisarFilasVenta(
+        [fila({ costoProducto: 135028 }), fila({ costoProducto: 135028 })],
+        [],
+        [127028, 127028],
+      );
+      expect(rs.map((r) => r.estado)).toEqual([
+        'nueva',
+        'repetida_en_lo_pegado',
+      ]);
+      for (const r of rs) {
+        expect(r.avisos).toContain(
+          'Costo: Excel 135.028 · app 127.028; se usa el de la app.',
+        );
+      }
+    });
+  });
+
+  describe('fuente Plataforma (tienda web)', () => {
+    it('empareja con la venta web como repetida', () => {
+      const [r] = revisarFilasVenta(
+        [fila({ fuente: 'plataforma' })],
+        [existente({ orderId: 'ord-1' })],
+        [127028],
+      );
+      expect(r.estado).toBe('repetida');
+      expect(r.mensajes).toEqual([]);
+    });
+    it('sin venta emparejada es error', () => {
+      const [r] = revisarFilasVenta(
+        [fila({ fuente: 'Plataforma' })],
+        [],
+        [127028],
+      );
+      expect(r.estado).toBe('error');
+      expect(r.mensajes).toEqual([
+        'Las ventas de la tienda web se registran solas.',
+      ]);
+      expect(r.cambio).toBeNull();
+    });
+    it('repetida_en_lo_pegado con Plataforma es error', () => {
+      const rs = revisarFilasVenta(
+        [fila({ fuente: 'Plataforma' }), fila({ fuente: 'Plataforma' })],
+        [existente({ orderId: 'ord-1' })],
+        [127028, 127028],
+      );
+      expect(rs.map((r) => r.estado)).toEqual(['repetida', 'error']);
+    });
+    it('una fuente desconocida sigue listando las válidas sin Plataforma', () => {
+      const r = revisarFilasVenta([fila({ fuente: 'TikTok' })], [], [1])[0];
+      expect(r.mensajes[0]).not.toMatch(/Plataforma/);
+    });
+  });
 });

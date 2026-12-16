@@ -63,6 +63,9 @@ export const FUENTES_VENTA: readonly string[] = [
   'Uso Personal',
 ];
 
+/** Fuente de las ventas de la tienda web: solo se reconoce para emparejar. */
+const FUENTE_TIENDA_WEB = 'Plataforma';
+
 const ESTADOS_VENTA = ['Pagado', 'Abonado', 'Pendiente', 'Uso Personal'];
 
 function buscarCanonico(
@@ -79,6 +82,10 @@ export function fuenteCanonica(
 ): string | null | undefined {
   if ((f ?? '').trim() === '') return null;
   return buscarCanonico(FUENTES_VENTA, f as string);
+}
+
+function esFuenteTiendaWeb(f: string | null | undefined): boolean {
+  return buscarCanonico([FUENTE_TIENDA_WEB], f ?? '') !== undefined;
 }
 
 export function estadoVentaCanonico(e: string): string | null {
@@ -157,7 +164,7 @@ function mensajesDeError(
       'El estado debe ser Pagado, Abonado, Pendiente o Uso Personal.',
     );
   }
-  if (fuenteCanonica(f.fuente) === undefined) {
+  if (fuenteCanonica(f.fuente) === undefined && !esFuenteTiendaWeb(f.fuente)) {
     mensajes.push(
       `Fuente desconocida: ${(f.fuente ?? '').trim()}. Usa ${FUENTES_VENTA.join(', ')}.`,
     );
@@ -287,9 +294,19 @@ export function revisarFilasVenta(
       if (!previa) {
         x.estado =
           previas.length === 0 && pos === 0 ? 'nueva' : 'repetida_en_lo_pegado';
+        if (esFuenteTiendaWeb(f.fuente)) {
+          x.estado = 'error';
+          x.mensajes = ['Las ventas de la tienda web se registran solas.'];
+          x.avisos = [];
+          x.costoProducto = null;
+          x.estadoFinal = null;
+        }
         return;
       }
       x.estado = 'repetida';
+      // Una fila emparejada no guarda nada (o solo el abono): sin avisos de
+      // costo ni de Pagado.
+      x.avisos = [];
       if (f.abono > previa.abono) {
         if (previa.orderId) {
           x.avisos.push(
