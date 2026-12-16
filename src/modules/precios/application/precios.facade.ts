@@ -29,14 +29,26 @@ export class PreciosFacade {
     estilo: string | null,
     costoUnitario: number,
   ): Promise<number> {
+    return (
+      (await this.costoTotalSiExiste(modelo, estilo)) ??
+      calcularCostoTotal(costoUnitario, COSTO_ADICIONAL_DEFAULT)
+    );
+  }
+
+  /**
+   * Costo total de la variante en la página de precios (fila del estilo, si
+   * no la fila sin estilo del modelo), o null si no tiene ninguna fila. Sin
+   * valor por defecto.
+   */
+  async costoTotalSiExiste(
+    modelo: string,
+    estilo: string | null,
+  ): Promise<number | null> {
     const precio =
       (await this.precios.findByModeloEstilo(modelo, estilo ?? '')) ??
       (normalizarEstilo(estilo) !== ''
         ? await this.precios.findByModeloEstilo(modelo, '')
         : null);
-    return (
-      precio?.costoTotal ??
-      calcularCostoTotal(costoUnitario, COSTO_ADICIONAL_DEFAULT)
-    );
+    return precio?.costoTotal ?? null;
   }
 }

@@ -13,10 +13,10 @@ import {
   mismoModelo,
   normalizarEstilo,
 } from '../../../shared/domain/estilo.util';
+import { exigirLimiteImportacion } from '../../../shared/domain/importacion.util';
 import { combineMarcaModelo } from '../../../shared/domain/marca-modelo.util';
 import type { PrecioProducto } from './ports/precios-repository.port';
 import {
-  exigirLimiteImportacion,
   FilaPrecioImport,
   RevisionFilaPrecio,
   revisarFilaPrecio,
